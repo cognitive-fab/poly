@@ -2,8 +2,9 @@
 // `abstained -> A(args)` has a third completion beside `ok` and `failed`; the runtime turns a provider's abstention into
 // an escalation with the reason `abstained`, the model's words kept by digest and never in the journal; a person's
 // approval has the decision asked again; a timeout, or the bound of two returns to the gate, delivers `A`. A decision
-// that does not write it is unchanged: `failed` runs. Written by a separate writer from the specification commit
-// ab1bceb4 alone, before any code (rule 7a). Every provider is recorded (S356): no test calls a model.
+// that does not write it keeps v1.7's path exactly. Written by a separate writer from the specification commit
+// ab1bceb4 and its amendment 1 (a66e8887) alone, before any code (rule 7a). Every provider is recorded (S356): no test
+// calls a model.
 //
 // The sources are test/fixtures/s593/desk.poly (a ticket desk whose decision writes `abstained`, its `failed` and
 // `abstained` completions carrying the constants 1 and 2) and test/fixtures/s593/writer.poly (the S454 writer under a
@@ -20,25 +21,31 @@
 //   - "kept in the store by its digest" is read as: the store's body table gives the digest back as something that
 //     holds the reason (`rt.store.body(abstention)`, the reader of every other digest a ledger event carries).
 //   - The verdict event's `abstention` and the decision event's `abstention` are the same digest, of the same reason.
-//   - A decision that does not write `abstained`: "the record is kept by digest" is read as a `decision` event with
-//     `abstained: true` and `abstention`, as PT9.2's provider bullet gives every abstention; "the failed completion
-//     runs" is read through the action id the worker gives each hook (`<intent>:failed`, as test/outbox-intent.test.mjs
-//     reads it), since the router's onFailure and onExhausted name the same action.
+//   - A decision that does not write `abstained` (amendment 1): v1.7's path exactly. The call fails and ends
+//     `exhausted`, wired to the failed action (the action id `<intent>:exhausted`, as test/outbox-intent.test.mjs reads
+//     a hook), with no escalation and no decision event, which is what v1.7 writes on that path today. Its test passes
+//     today and is named `guard`.
+//   - PS4.4a (amendment 1): check offers the abstained completion over its parameters' check domains, as it offers
+//     the failed one, so the instance prints the same domain for RouteAbstained.code as for RouteFailed.code; the
+//     constant it is written with is the data the runtime delivers (asserted on the timeout's completion).
 //   - A history entry is compared whole, as test/s592-one-decision.test.mjs compares it (amendment 1 of S592): an
 //     escalation's entry is `{ outcome, reason, at }`, with no `abstention`.
 //   - The load refusal names the hook and the action, as the kernel's refusal of the three other hooks does; the test
 //     matches /onAbstain/ and /Nowhere/, not polyrun's wording.
 //   - The bound: an intent that has gone back to the gate twice by abstentions (two approvals) abstains a third time,
 //     and is Settled with the `abstained` completion and no escalation.
-//   - The report: only the runtime's rows are asserted, an escalation `abstained` counted once per call and the
-//     timeout of the abstention's escalation as the runtime's refusal `escalation-timeout`. Where the allow of a call
-//     the runtime (not an item) sent to a person is counted is not stated by PT34.4, so the scopes are not asserted.
+//   - The report (PT34.4, amendment 1): an escalation `abstained` is counted once per call, a call that abstains
+//     twice with an approval between them included, and the timeout of an abstention's escalation is the runtime's
+//     refusal `escalation-timeout`. An allow of a call a person approved is never counted in its scope (S592). A call
+//     allowed, escalated by its abstention and refused at the timeout, with no approval, keeps its allow in its scope:
+//     the text does not say so, and this file reads it as decisions-v1.8 reads a rechecked call denied stale-allow.
 //   - Budget: the abstained call carries no usage, so it is charged its full reservation (S361) and settled; usage
 //     replayed with an `abstain` entry is not covered here.
 //   - Not covered: `poly journal fit`, `poly journal eval` and `poly refit` skipping an abstained record (PS22).
 //
-// Worker conformance: a decision is tried once (PD1.7), so its intents run at bound 1, and the corpus of effect jobs
-// in test/outbox-intent.test.mjs (bound 3) can never take `Abstain`. The bound-1 `Abstain` edges are covered here.
+// Worker conformance (PT9.7 rule 6, amendment 1): a decision is tried once (PD1.7), so a real intent takes `Abstain`
+// at bound 1 with n = 1, and the corpus of effect jobs in test/outbox-intent.test.mjs (bound 3) never takes it. The
+// bound-1 `Abstain` edges are covered here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -165,10 +172,15 @@ test('S593, PT2: `abstained -> A(args)` in a decision parses, checks CLEAN, form
   assert.equal(e.r.verdict, 'CLEAN', text(e.r));
 });
 
-test('S593, PS4.4a: check explores the abstained completion as it explores failed: an invariant only an abstention breaks is a finding whose witness takes RouteAbstained', { timeout: 300_000 }, async () => {
+test('S593, PS4.4a (amendment 1): check explores the abstained completion as it explores failed, over its parameters\' check domains: an invariant only an abstention breaks is a finding whose witness takes RouteAbstained', { timeout: 300_000 }, async () => {
   const src = swap(DESK_SRC, '  path property one-routing', '  invariant never-abstained: phase != Abstained\n  path property one-routing');
   const { r } = await check(src);
   assert.equal(r.verdict, 'FINDINGS', text(r));
+  // The completion is offered over its domain, as the failed one is, not narrowed to the constant it is written with.
+  const domains = r.machines[0].instance.domains;
+  const failedDomain = domains.find((x) => x.startsWith('RouteFailed.code '));
+  assert.ok(failedDomain, JSON.stringify(domains));
+  assert.ok(domains.includes(failedDomain.replace('RouteFailed.code ', 'RouteAbstained.code ')), `RouteAbstained.code is offered as RouteFailed.code is: ${JSON.stringify(domains)}`);
   const d = all(r).find((x) => x.code === 'PL3001');
   assert.ok(d, text(r));
   assert.deepEqual(d.witness.trace.map((s) => s.action), ['Received', 'RouteAbstained'], JSON.stringify(d.witness.trace));
@@ -332,6 +344,10 @@ test('S593, PT9.2, S592: an abstention not approved before its timeout is denied
     assert.equal(es[2].body.reason, 'escalation-timeout', show(es));
     const actions = await actionsOf(rt, 't-1');
     assert.ok(actions.includes('RouteAbstained'), `the abstained completion: ${actions}`);
+    // PS4.4a (amendment 1): the runtime delivers the constant the outcome is written with.
+    const step = (await rt.chain('t-1')).find((e) => e.kind === 'step' && e.body.action === 'RouteAbstained');
+    const data = typeof step.body.data === 'string' ? await rt.store.body(step.body.data) : step.body.data;
+    assert.deepEqual(data, { code: 2 }, 'the abstained completion carries code 2');
     assert.ok(!actions.includes('RouteFailed'), `not the failed one: ${actions}`);
     assert.equal(await phaseOf(rt, 't-1'), 'Abstained');
     assert.equal(p.asked.length, 1, 'never asked again');
@@ -378,7 +394,11 @@ test('S593, K10: the abstained completion is a decision completion: an outside d
   } finally { await rt.close(); }
 });
 
-test('S593, PS4.4a: a decision that does not write abstained runs its failed completion on an abstention, with the record kept by digest and no escalation', { timeout: 300_000 }, async () => {
+// Guard (amendment 1): a decision that does not write `abstained` keeps v1.7's path exactly, so this passes on today's
+// tree and must keep passing after the code. The abstention gives no answer in the decision's type: the call fails and
+// ends `exhausted`, wired to the failed action (PD1.7); nothing escalates; no decision event is written, as v1.7 writes
+// none on that path; and the model's words are nowhere in the ledger.
+test('S593 guard, PS4.4a (amendment 1): a decision that does not write abstained ends an abstention as v1.7 ends a call with no answer: exhausted, wired to failed, no escalation, no decision event', { timeout: 300_000 }, async () => {
   const a = await admitted('s593-router', [ROUTER]);
   const { rt, clock } = await loaded(a, { gate: { escalationTimeoutMs: TIMEOUT_MS } });
   try {
@@ -387,14 +407,13 @@ test('S593, PS4.4a: a decision that does not write abstained runs its failed com
     await ask(rt, clock, 'r-1', 'support.Ticket');
     assert.equal(p.asked.length, 1, 'asked once');
     const es = await gateEvents(rt, 'r-1');
-    assert.ok(!es.some((e) => e.body.outcome === 'escalated'), `no escalation: ${show(es)}`);
+    assert.deepEqual(es.filter((e) => e.body.intent === es[0]?.body.intent).map((e) => e.body.outcome), ['allowed'], `one allow and no escalation: ${show(es)}`);
     assert.equal((await rt.getState('r-1')).state.status, 'NeedsHuman');
     const done = (await rt.getJournal('r-1')).find((r) => r.action === 'RouteFailed');
     assert.ok(done, 'RouteFailed ran');
-    assert.match(done.action_id, /:failed$/, `the failed completion, not the exhausted one: ${done.action_id}`);
-    const ds = await decisionsOf(rt, 'r-1');
-    assert.equal(ds.length, 1, 'the call is recorded');
-    assertAbstainedRecord(ds[0].body, 'r-1');
+    assert.match(done.action_id, /:exhausted$/, `the call ends exhausted, wired to the failed action: ${done.action_id}`);
+    assert.deepEqual((await decisionsOf(rt, 'r-1')).map((e) => e.body), [], 'no decision event, as v1.7 writes none on this path');
+    assert.ok(!(await rt.chain('r-1')).some((e) => e.kind === 'observation' && e.body.outcome === 'abstained'), 'no abstained observation');
     assert.ok(!ledgerText(rt).includes(REASON), 'the reason is in no ledger event');
   } finally { await rt.close(); }
 });
@@ -504,7 +523,7 @@ test('S593, PS18.4a: an abstained call under a budget is over, so its cost is se
 
 // ── The report (PT34.4) ─────────────────────────────────────────────────────────────────────────────────────
 
-test('S593, PT34.4: poly report risks counts abstained under the runtime: two abstentions escalated by the runtime, and the timeout of one as the runtime\'s refusal escalation-timeout', { timeout: 300_000 }, async () => {
+test('S593, PT34.4 (amendment 1): poly report risks counts abstained under the runtime once per call: three calls escalated by their abstentions, one of them twice; the timeout of one is the runtime\'s refusal escalation-timeout; an approved call\'s allow is not in its scope', { timeout: 300_000 }, async () => {
   const a = await desk();
   if (a.error) assert.fail(`S593: a decision that writes abstained is admitted: ${String(a.error.message).slice(0, 2000)}`);
   const signer = makeKey('s593-desk-ledger');
@@ -517,10 +536,18 @@ test('S593, PT34.4: poly report risks counts abstained under the runtime: two ab
     ledger: { keyId: signer.id, privateKeyPem: readFileSync(signer.file, 'utf8') }, gate: { escalationTimeoutMs: TIMEOUT_MS },
   });
   try {
+    rt.provide('route', { provider: inTurn(STATUS).provider, model: 'jev-latest' });
+    await ask(rt, clock, 'p-direct');
     rt.provide('route', { provider: inTurn(ABSTAIN, STATUS).provider, model: 'jev-latest' });
     await ask(rt, clock, 'p-approved');
     await approveAs(rt, await intentOf(rt, 'p-approved'));
     await ticks(rt, clock);
+    // Abstains twice, approved in between, then answers: one call, so one abstained escalation (amendment 1).
+    rt.provide('route', { provider: inTurn(ABSTAIN, ABSTAIN, STATUS).provider, model: 'jev-latest' });
+    await ask(rt, clock, 'p-twice');
+    for (let k = 0; k < 2; k++) { await approveAs(rt, await intentOf(rt, 'p-twice')); await ticks(rt, clock); }
+    assert.deepEqual((await gateEvents(rt, 'p-twice')).map((e) => e.body.outcome), ['allowed', 'escalated', 'approved', 'allowed', 'escalated', 'approved', 'allowed'], 'the call abstained twice');
+    assert.equal(await phaseOf(rt, 'p-twice'), 'Answered');
     rt.provide('route', { provider: inTurn(ABSTAIN).provider, model: 'jev-latest' });
     await ask(rt, clock, 'p-timeout');
     clock.advance(TIMEOUT_MS + 60_000);
@@ -537,7 +564,10 @@ test('S593, PT34.4: poly report risks counts abstained under the runtime: two ab
   try { j = JSON.parse(r.stdout); } catch { /* reported below */ }
   assert.ok(j, `poly report risks --format json printed JSON (exit ${r.exit}): ${r.out.slice(0, 3000)}`);
   const rows = j.runtime ?? [];
-  assert.ok(rows.some((x) => x.kind === 'escalated' && x.reason === 'abstained' && x.count === 2), `two abstentions escalated by the runtime: ${JSON.stringify(rows)}`);
+  assert.ok(rows.some((x) => x.kind === 'escalated' && x.reason === 'abstained' && x.count === 3), `three calls escalated by their abstentions, p-twice once: ${JSON.stringify(rows)}`);
   assert.ok(rows.some((x) => x.kind === 'refused' && x.reason === 'escalation-timeout' && x.count === 1), `the abstention's timeout is the runtime's: ${JSON.stringify(rows)}`);
   assert.deepEqual(j.risks ?? [], [], 'no item is credited with an abstention');
+  // S592: the approved calls (p-approved, p-twice) are never counted in the scope. p-direct counts, and p-timeout keeps
+  // its allow by this file's reading (see the top).
+  assert.deepEqual(Object.fromEntries((j.scopes ?? []).map((x) => [x.scope, x.allowed])), { s593desk: 2 }, JSON.stringify(j.scopes));
 });

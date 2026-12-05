@@ -69,10 +69,10 @@ const REF = (() => {
   return { ref, key };
 })();
 
-// S593 (PT9.7 rule 6, PS4.4a): only a decision's provider abstains, and a decision is tried once (PD1.7), so its
-// intents run at bound 1. Every job here is an effect at bound 3 and can never take Abstain: the corpus is generated
-// from the graph without its Abstain edges, and Abstain is covered at bound 1 by test/s593-abstention.test.mjs. The rule
-// adds no state, so every state is still reached without it.
+// S593 (PT9.7 rule 6 and its amendment 1, PS4.4a): only a decision's provider abstains, and a decision is tried once
+// (PD1.7), so a real intent takes Abstain at bound 1 with n = 1. Every job here is an effect at bound 3 and can never
+// take Abstain: the corpus is generated from the graph without its Abstain edges, and Abstain is covered at bound 1 by
+// test/s593-abstention.test.mjs. The rule adds no state, so every state is still reached without it.
 const EFFECT_ACTION = (e) => e.label.action !== 'Abstain';
 
 function corpusPaths() {
