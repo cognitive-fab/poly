@@ -63,6 +63,17 @@ How the text decides what the owner's words leave open:
 - **Not in v1.8.** Cancelling an effect or a decision in flight (the second half of the harness plan's L5) is not done; its late completion is refused as a step of a terminal instance.
 - **Amendment 1 (2026-12-05, from the separate writer's report on b3b66dc5, before any code).** The grammar gains the bare form `on parent terminal -> A` for a detached spawn. Detached families stay `PL0901` (S60): opening them would need their configuration semantics, which v1.8 does not take on, so a stop is wired to single children and `detachedStops` has one entry per wired spawn. The data sent is `{ reason }` to a stop that declares it and `{}` to one with none. The record's `child` is the child's instance id, `reason` is present only for `refused`, a repeat dedupes by action id and by the record a pass finds, and an attached child already terminal is recorded `already-terminal`. The crash resend and the record's transaction are not reachable by a separate writer; the author tests them.
 
+## S595 Narrowed grants at spawn (owner, 2026-12-05)
+
+A subagent must not exceed its parent (harness plan P4, G8), and its model calls must count against the session's budget (G7). Until v1.7 a spawn carried no grants and no budget: a child ran in its own scope with its own policy, a mandate chain came only from the verifier adapter, and budgets had no cap per session or per child. The rule is in PS8.9a, PS18.4b and PT6.4: `spawn detached … with grants { kinds } [budget b cap …]`; the checker refuses a spawn whose grants name a kind its parent does not hold (`PL6848`); at run time the grants are a mandate scope narrowed along the spawn chain, and a proposal outside it is denied `outside-mandate`; a budget given at spawn adds a cap for the child and makes its calls count against the parent's cap per run.
+
+How the text decides what the owner's words leave open:
+
+- **What a grant is.** An effect kind, as the mandate scope of PS8.9 names allowed actions; not a label, a target or a payload value ("spawn syntax only; no other change to grants").
+- **What a parent holds.** The kinds of its own effects and decisions, narrowed by the grants it was itself started with. A parent cannot grant a tool it does not declare.
+- **Detached only.** An attached child shares its parent's cascade and scope.
+- **The parent's budget.** The parent's address for `b`'s cap per run, and the spawn caps above it: a child's calls count against both, so a session's cap per run bounds its subagents' spend under `b`. Only a spawn that names the budget extends the chain, so no program written before v1.8 reserves anywhere new.
+
 ## Conclusion
 
 v1.8 closes the gaps the harnesses met first, each without breaking a program written for v1.7, and leaves the three larger changes for later.
