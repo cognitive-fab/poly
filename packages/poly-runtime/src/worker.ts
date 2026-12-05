@@ -180,9 +180,6 @@ type IntentState = { intent: string; intent_decision?: number | null; intent_app
 
 const MAX_BACKOFF_MS = 60 * 60_000;
 
-/** PT9.2, S592: the gate verdict outcomes that are decision events. `settled` records a settle, `held` an unavailability. */
-const DECISION_OUTCOMES = new Set(['escalated', 'approved', 'allowed', 'rechecked', 'denied']);
-
 /** Completion data, as polyrun's worker resolves it: the manifest's `data`, then `map` paths over the context, else the fallback. */
 function mapCompletion(hook: { data?: Record<string, unknown>; map?: Record<string, string> }, context: Record<string, unknown>, fallback: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(hook.data || {}) };
@@ -282,24 +279,8 @@ export class EffectWorker {
   }
 
   private verdict(row: OutboxRow, body: Record<string, unknown>): void {
-    const history = body.outcome === 'settled' ? [] : this.decisionHistory(row);
+    const history = body.outcome === 'settled' ? [] : this.store.decisionHistory(row.instance_id, row.intent_id);
     this.store.appendEvent(row.instance_id, 'verdict', { stage: 'gate', intent: row.intent_id, effectKind: row.kind, ...body, ...(history.length ? { history } : {}) }, this.now);
-  }
-
-  /**
-   * PT9.2, S592 amendment 1: the call's earlier decision events in order, carried by every gate event of the call after
-   * its first. A settle is no decision event. `at` is the event's journal time and `reason` exactly as it was recorded.
-   */
-  private decisionHistory(row: OutboxRow): Record<string, unknown>[] {
-    const rows = this.store.db.prepare("SELECT event FROM poly_ledger WHERE run = ? AND kind = 'verdict' ORDER BY seq").all(row.instance_id) as { event: string }[];
-    const out: Record<string, unknown>[] = [];
-    for (const r of rows) {
-      const e = JSON.parse(r.event);
-      const b = e.body;
-      if (b?.stage !== 'gate' || b.intent !== row.intent_id || !DECISION_OUTCOMES.has(b.outcome)) continue;
-      out.push({ outcome: b.outcome, at: e.at, ...(b.outcome === 'approved' ? { by: b.by } : b.outcome === 'allowed' ? {} : { reason: b.reason }) });
-    }
-    return out;
   }
 
   private async dispatchCompletion(row: OutboxRow, hook: any, suffix: string, data: Record<string, unknown>): Promise<void> {

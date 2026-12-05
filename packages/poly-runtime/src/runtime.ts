@@ -2166,7 +2166,8 @@ export async function load(buildDir: string, opts: LoadOptions): Promise<PolyRun
       nextSseq: (session) => (store.db.prepare('INSERT INTO poly_gate_session (session, sseq) VALUES (?, 1) ON CONFLICT(session) DO UPDATE SET sseq = sseq + 1 RETURNING sseq').get(session) as { sseq: number }).sseq,
       recordLate: (run, record) => {
         const { action, ...rest } = record;
-        return store.txn(() => { store.appendEvent(run, 'verdict', { ...rest, action: store.keep(action) }, opts.now ? opts.now() : Date.now()); });
+        // PT9.2, S592 amendment 1: a late answer of a call after its first gate event carries the call's history.
+        return store.txn(() => { const history = store.decisionHistory(run, String(rest.intent)); store.appendEvent(run, 'verdict', { ...rest, action: store.keep(action), ...(history.length ? { history } : {}) }, opts.now ? opts.now() : Date.now()); });
       },
     };
     const gateStore = opts.gate?.policy?.store ?? (opts.store?.sqlite ? `${resolve(opts.store.sqlite)}.gate.db` : ':memory:');

@@ -133,6 +133,9 @@ export class InputOutsideType extends Error {
 
 const SCHEMA_REJECTION = "Invalid proposal for intent '";
 
+/** PT9.2, S592: the gate verdict outcomes that are decision events. */
+const DECISION_OUTCOMES = new Set(['escalated', 'approved', 'allowed', 'rechecked', 'denied']);
+
 /** Review B2, K10: a decision's completion with no decision record held for it; its commit is refused. */
 export class DecisionWithoutRecord extends Error {
   constructor(message: string) { super(message); this.name = 'DecisionWithoutRecord'; }
@@ -282,6 +285,22 @@ export class LedgerStore extends Store {
     const event = nextEvent(run, last, kind, body, at);
     this.db.prepare('INSERT INTO poly_ledger (run, seq, kind, event, hash) VALUES (?, ?, ?, ?, ?)').run(instanceId, event.seq, kind, JSON.stringify(event), event.hash);
     return event;
+  }
+
+  /**
+   * PT9.2, S592 amendment 1: a call's earlier decision events in order, carried by every gate event of the call after its
+   * first. The decision events are the gate verdicts escalated, approved, allowed, rechecked and denied; a settle, a held
+   * proposal and a late engine answer are not. `at` is the event's journal time and `reason` exactly as it was recorded.
+   */
+  decisionHistory(run: string, intent: string): Record<string, unknown>[] {
+    const out: Record<string, unknown>[] = [];
+    for (const r of this.db.prepare("SELECT event FROM poly_ledger WHERE run = ? AND kind = 'verdict' ORDER BY seq").all(run) as { event: string }[]) {
+      const e = JSON.parse(r.event);
+      const b = e.body;
+      if (b?.stage !== 'gate' || b.intent !== intent || !DECISION_OUTCOMES.has(b.outcome)) continue;
+      out.push({ outcome: b.outcome, at: e.at, ...(b.outcome === 'approved' ? { by: b.by } : b.outcome === 'allowed' ? {} : { reason: b.reason }) });
+    }
+    return out;
   }
 
   /** Every journal row, with its `step` event (and the events the worker set for it) in the same transaction. */
