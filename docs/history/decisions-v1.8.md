@@ -34,6 +34,18 @@ An escalated call that a person approves wrote three gate events (escalated, app
 - **Events that are not decisions.** A `held` event and a `late` record of the engine are gate events of a call: written after a decision event of the call, each carries the `history` of the decision events before it. A `settled` event carries none, as the amendment says. The writer's tests do not reach `held` or `late` after a decision event.
 - **A rechecked call later denied `stale-allow`.** Its allows count once in its scope, and its denial is also the runtime's refusal `stale-allow`. The other reading (a call that ends in a denial has no allow) gives one fewer allow in the desk of `test/s592-one-decision.test.mjs` (3 to 2) and in RT10 of `test/s586-report.test.mjs` (3 to 2). No kept store under `docs/examples/risk-report/` holds a recheck or a `stale-allow` denial, so either reading leaves the published reports as they are.
 
+## S593 Abstention as an outcome (owner, 2026-12-05)
+
+A model may answer "I cannot decide". Until v1.7 a decision answered one finite type, so a host that wanted the answer's kind read it itself and dispatched a fact (E3's `Metered`, the harness plan's `Read(kind)`), and the checker trusted that reading. The rule is in PS4.4a, PT9.2 and PT9.7 rule 6: a decision that writes `abstained -> A(args)` has an abstention as a typed outcome; the runtime turns a provider's abstention into an escalation with the reason `abstained`, the model's own words kept by digest; the journal records the call, the escalation and its end.
+
+How the text decides what the owner's words leave open:
+
+- **Opt-in.** Only a decision that writes `abstained` has the outcome. Without it a provider's abstention is outside the type and `failed` runs, as before, so no program changes.
+- **What a person's approval means.** It has the decision asked again, as an approved re-proposal: the person has read the reason and may have changed what the decision reads. With no approval before the timeout, the machine receives `A`, so it is never left waiting.
+- **The bound.** An abstention counts as a `Recheck` (S147): an intent goes back to the gate after an allow at most twice in all. At the bound the abstention is the call's result and `A` is delivered. This adds one action and no state to PT9.7's machine, and changes no field, so an intent kept by v1.7 is still a state of the machine (the additive form `WindowLapsed` took in v1.3). A flag carried through `Allowed` and `Running` would have bounded it to one escalation, at the price of changing the shape of states already kept.
+- **Not in v1.8.** A routed decision's tiers do not abstain (`PL6205`). The rest of L1 (an answer as a tagged union with `Content` payloads and the provider's stop reason) is not in v1.8, and `examples/harness` keeps its `Metered` fact.
+- **The name.** The Polyx advisor's `abstain` (PA, JF7) declines to advise; a decision's abstention declines to answer and goes to a person. The two are different words in the glossary of the release notes.
+
 ## Conclusion
 
 v1.8 closes the gaps the harnesses met first, each without breaking a program written for v1.7, and leaves the three larger changes for later.
