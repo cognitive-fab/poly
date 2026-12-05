@@ -61,6 +61,7 @@ How the text decides what the owner's words leave open:
 - **"Took effect".** The record is written after the child's step and says what the step did: `stopped`, `refused`, `not-terminal` or `already-terminal`. The checker's `PL5106` makes `stopped` the only outcome of a `CLEAN` program.
 - **Every descendant.** A stopped child stops its own wired children, so the stop reaches the whole tree of wired spawns.
 - **Not in v1.8.** Cancelling an effect or a decision in flight (the second half of the harness plan's L5) is not done; its late completion is refused as a step of a terminal instance.
+- **Amendment 1 (2026-12-05, from the separate writer's report on b3b66dc5, before any code).** The grammar gains the bare form `on parent terminal -> A` for a detached spawn. Detached families stay `PL0901` (S60): opening them would need their configuration semantics, which v1.8 does not take on, so a stop is wired to single children and `detachedStops` has one entry per wired spawn. The data sent is `{ reason }` to a stop that declares it and `{}` to one with none. The record's `child` is the child's instance id, `reason` is present only for `refused`, a repeat dedupes by action id and by the record a pass finds, and an attached child already terminal is recorded `already-terminal`. The crash resend and the record's transaction are not reachable by a separate writer; the author tests them.
 
 ## Conclusion
 
