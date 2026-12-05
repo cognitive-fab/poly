@@ -1,7 +1,6 @@
-// S594 (PS7.5a, PT6.4): a fleet that wires a stop on one detached unit and on a family of two. "A family `as f[i]`
-// wires every key of the family" and the lowering expands it to its keys, in source order. A family of detached
-// children was PL0901 before v1.8 (S60); this source reads PT6.4 as admitting one that wires a stop, and is kept
-// apart so that no other S594 test rests on that reading.
+// S594 amendment 1 (PS7.5a, PT6.4, S60): a fleet that wires a stop on one detached unit and on a family of two. v1.8
+// opens no detached family, so the family is PL0901 with its stop as without it; the single unit beside it is no
+// error. The source is refused, and no other S594 test uses it.
 module s594family
 
 enum FleetPhase { Open, Closed }

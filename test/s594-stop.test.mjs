@@ -1,46 +1,41 @@
 // S594 (PS7.5a, PT6.4, PT12.2): a stop that reaches child machines. A detached spawn may wire a stop, `on parent
-// terminal -> A`; when the parent reaches a terminal state the runtime sends A with { reason: "parent-terminal" } to
-// each active wired child, whatever it is doing, and a child the stop makes terminal stops its own wired children.
-// Check proves that a stop always stops (PL5106 STOP_WITHOUT_EFFECT otherwise); a configuration explores the stop as a
-// message the parent's terminal step sends; the parent's manifest lists `detachedStops`, read back by poly-ref; and
-// the journal records, on the parent's run and after the child's step, whether each stop took effect. Written by a
-// separate writer from the specification commit ea9b7251 alone, before any code (rule 7a).
+// terminal -> A`; when the parent reaches a terminal state the runtime sends A to each active wired child, whatever it
+// is doing, and a child the stop makes terminal stops its own wired children. Check proves that a stop always stops
+// (PL5106 STOP_WITHOUT_EFFECT otherwise); a configuration explores the stop as a message the parent's terminal step
+// sends; the parent's manifest lists `detachedStops`, read back by poly-ref; and the journal records, on the parent's
+// run and after the child's step, whether each stop took effect. Written by a separate writer from the specification
+// commit ea9b7251 and its amendment 1 (e403ed99) alone, before any code (rule 7a).
 //
 // The sources are under test/fixtures/s594/: session.poly (a session, its task with a fetch retried an hour later,
 // the task's probe, a key `m` never created, and the configuration `sessions`; every stop always stops, so it checks
 // CLEAN), crew.poly (a refuser whose stop is rejected while busy and a lingerer whose stop leaves it active: two
-// PL5106 findings) and family.poly (one unit and a family of two, each with a stop). The attached case is
-// conformance/m1/children.poly.
+// PL5106 findings; and a quitter whose stop declares no parameter) and family.poly (a family of detached children
+// that wires a stop, which stays PL0901). The attached case is conformance/m1/children.poly.
 //
-// Where the text leaves something open, this file reads it so:
-//   - The form is the one PS7.5a and PT6.4 write, `spawn detached M as k -> C(args) on parent terminal -> A`, with no
-//     `on complete`. The grammar of PT2 (ChildWiring) still starts with `on complete`, so today this form is PL0001 at
-//     the parse, not the PL1201 that PS7.5a says it was. This file reads the grammar as gaining it.
-//   - A family of detached children is PL0901 since S60 (test/detached.test.mjs). PT6.4 says a family wires every key
-//     and the lowering expands it, so this file reads v1.8 as admitting a detached family that wires a stop. Only the
-//     family tests rest on that reading, over their own source.
-//   - A family's keys are named as an attached family's are (t[i] for i in 1..2 gives t1, t2), so u[i] gives u1, u2.
-//   - `detachedStops` is a top-level field of effects.manifest.json. Its `machine` is the machine id the runtime
-//     names it by, `<module>.<Machine>`, as in a createInstance intent. A machine that wires no stop has no entry.
+// What amendment 1 settles, and how this file reads what is still open:
+//   - The bare form `spawn detached M as k -> C(args) on parent terminal -> A` is PT2's second ChildWiring form.
+//   - A detached family stays PL0901 (S60), with a stop or without one: `detachedStops` has one entry per wired spawn.
+//     test/detached.test.mjs keeps its own PL0901 case.
+//   - `detachedStops` is a top-level field of effects.manifest.json; its `machine` is `<module>.<Machine>`; a machine
+//     that wires no stop has no `detachedStops`.
 //   - The ledger event's `child` is the child's instance id: `<P>/<key>` for a detached child, the kernel's id for
 //     an attached one. Its body carries `reason` only when the outcome is `refused`.
-//   - The child's step carries the action id `stop:<P>` and the data { reason: "parent-terminal" }. A repeat is a
-//     dispatch of the same action under the same action id (`{ actionId }`, which the kernel answers `deduped`), or a
-//     later worker pass: neither adds a step or a record.
+//   - The child's step carries the action id `stop:<P>`, and the data { reason: "parent-terminal" } when the stop
+//     declares `reason`, {} when it declares no parameter. A repeat dedupes by the action id (a dispatch under
+//     `{ actionId }` is answered `deduped`) and by the record a later worker pass finds: neither adds a step or a record.
 //   - "Written after the child's step" is read in the order of the ledger table (its rowid): the child's step on the
 //     child's run comes before the verdict on the parent's run.
 //   - The stop is sent in a transaction after the parent's terminal step, or at the next worker pass; each run-time
 //     test runs the worker a few times (clock steps of one second) before it reads the records, so it holds either way.
 //   - PL5106 is reported on the stopped machine's own report, with the path to the state and the stop as the last
 //     step of its witness. A witness is the shortest path, as every machine witness is.
+//   - In a configuration a child is active, and is sent the stop, as soon as it has a state, its creation message
+//     still in transit included. Several children's records are compared sorted by `child`: the text gives no order.
 //   - An effect in flight is not cancelled: its intent stays in the outbox, its handler still runs when it is due,
 //     and the completion is a rejected step with the reason `terminal`.
-//   - A stop with no parameters is accepted by the check (PT6.4). No run-time test uses one: the runtime always sends
-//     { reason: "parent-terminal" }, and the text does not say what a strict domain with no parameters does with it.
-//   - An attached child's cancel is covered for the outcome `stopped` only: the text does not say whether an attached
-//     child already terminal at its parent's terminal step is recorded `already-terminal`.
-//   - Not covered: the pass that resends a stop a crash interrupted (no public way to interrupt the send between the
-//     parent's terminal step and the stop's transaction), and a decision in flight (the effect stands for both).
+//   - An attached child already terminal at its parent's terminal step is recorded `already-terminal` (amendment 1).
+//   - Not covered, as amendment 1 rules: the pass that resends a stop a crash interrupted, and the transaction of the
+//     record; the author's tests cover them. Also not covered: a decision in flight (the effect stands for it).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -243,18 +238,10 @@ test('S594, PT6.4: the parent\'s effects manifest lists its wired stops as detac
   }
 });
 
-test('S594, PT6.4: a family wires every key of the family, expanded to its keys in source order', { timeout: 300_000 }, async () => {
-  assert.deepEqual(checkCodes(FAMILY_SRC), [], 'a detached family that wires a stop is accepted');
-  const bs = built(FAMILY, 's594-family');
-  assert.deepEqual(manifestOf(byMachine(bs, 'Fleet')).detachedStops, [
-    { key: 'z', machine: 's594family.Unit', action: 'Stop' },
-    { key: 'u1', machine: 's594family.Unit', action: 'Stop' },
-    { key: 'u2', machine: 's594family.Unit', action: 'Stop' },
-  ]);
-  for (const b of bs) {
-    const r = await translationValidate(b.module, b.machine, b.dir, { program: b.program, std: b.std, sourceDir: b.sourceDir });
-    assert.deepEqual(r.mismatches.map((d) => d.message), [], b.machine);
-  }
+// Amendment 1: v1.8 opens no detached family (S60). A stop on a family member is no way around that: the family is
+// PL0901, and the single child wired beside it is no error.
+test('S594 amendment 1, S60: a detached family stays PL0901 when it wires a stop', () => {
+  assert.deepEqual(checkCodes(FAMILY_SRC), ['PL0901']);
 });
 
 test('S594, the standing rule: the broken lowering detached-stop-dropped is in the explicit list of toolchain faults, and poly-ref\'s read-back catches it with PL2501', { timeout: 300_000 }, async () => {
@@ -382,7 +369,7 @@ test('S594, PT6.4: a repeat dedupes: later worker passes and a resend under stop
   }
 });
 
-test('S594, PT6.4: a stop the child rejects is recorded refused with its reason, and one that leaves it active not-terminal', { timeout: 300_000 }, async () => {
+test('S594, PT6.4: a stop the child rejects is recorded refused with its reason, one that leaves it active not-terminal, and a stop with no parameter is sent {}', { timeout: 300_000 }, async () => {
   const a = await crew();
   if (a.error) assert.fail(`S594: the crew is admitted with its findings accepted: ${String(a.error.message).slice(0, 2000)}`);
   assert.deepEqual([...a.accepted].sort(), ['PL5106', 'PL5106'], 'its two findings are PL5106');
@@ -396,8 +383,16 @@ test('S594, PT6.4: a stop the child rejects is recorded refused with its reason,
     await settle(rt, clock);
     assert.deepEqual(await stopsOn(rt, 'c1'), [
       { child: 'c1/lb', action: 'Stop', outcome: 'not-terminal' },
+      { child: 'c1/qc', action: 'Quit', outcome: 'stopped' },
       { child: 'c1/ra', action: 'Stop', outcome: 'refused', reason: 'busy' },
     ]);
+    // Amendment 1: a stop that declares no parameter is sent {}.
+    const [quit] = await stepsUnder(rt, 'c1/qc', 'stop:c1');
+    assert.ok(quit, JSON.stringify((await rt.getJournal('c1/qc')).map((r) => [r.action, r.action_id])));
+    assert.equal(quit.action, 'Quit');
+    assert.deepEqual(quit.data, {});
+    assert.equal(quit.step_kind, 'accepted');
+    assert.equal((await rt.getState('c1/qc')).state.phase, 'Gone');
     const [refused] = await stepsUnder(rt, 'c1/ra', 'stop:c1');
     assert.equal(refused?.step_kind, 'rejected', JSON.stringify(refused));
     assert.equal(refused.reject_reason, 'busy');
@@ -414,6 +409,7 @@ test('S594, PT6.4: a stop the child rejects is recorded refused with its reason,
     await settle(rt, clock);
     assert.deepEqual(await stopsOn(rt, 'c2'), [
       { child: 'c2/lb', action: 'Stop', outcome: 'not-terminal' },
+      { child: 'c2/qc', action: 'Quit', outcome: 'stopped' },
       { child: 'c2/ra', action: 'Stop', outcome: 'stopped' },
     ]);
   } finally {
@@ -421,23 +417,7 @@ test('S594, PT6.4: a stop the child rejects is recorded refused with its reason,
   }
 });
 
-test('S594, PT6.4: every key of a family is stopped and recorded', { timeout: 300_000 }, async () => {
-  const a = await admitted('s594-family', [FAMILY]).catch((error) => ({ error }));
-  if (a.error) assert.fail(`S594: a fleet with a family of wired stops is admitted: ${String(a.error.message).slice(0, 2000)}`);
-  const { rt, clock } = await loaded(a);
-  try {
-    await rt.create('s594family.Fleet', { id: 'f1' });
-    await rt.dispatch('f1', 'Launch', {});
-    await rt.dispatch('f1', 'Close', {});
-    await settle(rt, clock);
-    assert.deepEqual(await stopsOn(rt, 'f1'), ['f1/u1', 'f1/u2', 'f1/z'].map((child) => ({ child, action: 'Stop', outcome: 'stopped' })));
-    for (const k of ['z', 'u1', 'u2']) assert.equal((await rt.getState(`f1/${k}`)).state.phase, 'Stopped', k);
-  } finally {
-    await rt.close();
-  }
-});
-
-test('S594, PT6.4: an attached child\'s parent-terminal cancel, delivered in the parent\'s cascade, is recorded the same way', { timeout: 300_000 }, async () => {
+test('S594, PT6.4: an attached child\'s parent-terminal cancel, delivered in the parent\'s cascade, is recorded the same way, and an attached child already terminal is recorded already-terminal', { timeout: 300_000 }, async () => {
   const a = await admitted('s594-attached', [CHILDREN]);
   const { rt } = await loaded(a);
   try {
@@ -451,6 +431,15 @@ test('S594, PT6.4: an attached child\'s parent-terminal cancel, delivered in the
     const step = rows.find((r) => r.run === box.instance_id && r.kind === 'step' && r.event.body?.action === 'Void');
     const record = rows.find((r) => r.run === 'o1' && r.kind === 'verdict' && r.event.body?.stage === 'stop');
     assert.ok(step && record && step.row < record.row, 'the record is written after the child\'s step');
+    // Amendment 1: a box delivered before its order is done gets no cancel, and is recorded already-terminal.
+    await rt.create('shop.Order', { id: 'o2' });
+    await rt.dispatch('o2', 'Checkout', {});
+    await rt.dispatch('o2', 'Hurry', {});
+    const [sent] = await rt.store.listChildren('o2');
+    await rt.dispatch(sent.instance_id, 'Deliver', {});
+    assert.equal((await rt.getState('o2')).state.status, 'Done', 'the delivered box completes its order, a terminal step');
+    assert.deepEqual(await stopsOn(rt, 'o2'), [{ child: sent.instance_id, action: 'Void', outcome: 'already-terminal' }]);
+    assert.ok(!(await rt.getJournal(sent.instance_id)).some((r) => r.action === 'Void'), 'no step is sent to a child already terminal');
   } finally {
     await rt.close();
   }
