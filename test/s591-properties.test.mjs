@@ -1,8 +1,10 @@
 // S591, PT12.3a: every property by name. Written by a separate writer (rule 7a) from the paragraph "Every property by
 // name (S591, v1.8)" of PT12.3a and its bullets, before any code, and brought in line with its amendment 1 (b247d83f):
-// a CLEAN holds only held and ruled-out properties; not-run also covers a property no stage checked, with the reason
-// its stage did not run; the order of a configuration's and a scope's properties is fixed; an unselected configuration
-// is not listed property by property; a scope with no never has []; the schema describes configurations and policies.
+// not-run also covers a property no stage checked, with the reason its stage did not run; the order of a
+// configuration's and a scope's properties is fixed; an unselected configuration is not listed property by property; a
+// scope with no never has []; the schema describes configurations and policies. Then with amendment 2 (8e4b883a): the
+// listing changes no verdict, so a CLEAN lists properties that held, were ruled out, or are not-run only because no
+// stage checks them, and a property under vacuous or notRun keeps the verdict INCONCLUSIVE at best, as before.
 // Light: no model call, no network, short child processes only. The fixtures are written to temporary folders by the
 // tests themselves, so each test shows the source it reads, and nothing is written beside a source in the repository.
 //
@@ -21,16 +23,15 @@
 // - "Under each stage line, after its other lines": the property lines are the last lines of the unit's block (the
 //   indented lines after its stage line, up to the next line that is not indented), one per property and contiguous. A
 //   unit with no property has no property line. An unselected configuration has no property line anywhere.
-// - "A CLEAN holds only held and ruled-out properties" is asserted per unit and per file: a unit or file whose verdict
-//   is CLEAN lists no other outcome, and one that lists a vacuous or not-run property is not CLEAN.
+// - Amendment 2's CLEAN is asserted per unit and per file: a unit or file whose verdict is CLEAN lists only held,
+//   ruled-out, and not-run properties that are under no `notRun` entry; one with a property under `vacuous` or
+//   `notRun` is not CLEAN. "Not-run for that reason alone" is read as not-run with no `notRun` entry of its unit.
 // - "What does not change" is compared with the output of the tree before S591 (v1.7's behaviour), recorded below as
 //   literal strings: the verdict, the exit code, each unit's diagnostics (code, property, line), the verdict line with
 //   its instance lines, and the `vacuous:` and `not run:` lines. The `engines:` line is left out, since its versions
 //   move. The certificate is not compared here: it needs an admission, which is heavier than this file.
-// - Left open on purpose: the verdict of `lone`, a machine whose only unchecked property is a compose invariant with no
-//   attached child. It checks CLEAN, exit 0, before S591. Amendment 1 makes that property not-run, and a not-run property
-//   makes the verdict INCONCLUSIVE at best; "What does not change" says a program CLEAN under v1.7 stays CLEAN. The two
-//   cannot both hold for it, so neither verdict is asserted, and the CLEAN rule above is not applied to it.
+// - `lone`, a machine whose only unchecked property is a compose invariant with no attached child, checks CLEAN, exit 0,
+//   before S591, and stays so with its not-run property listed (amendment 2).
 // - Not built by a fixture: a property with several findings (none of these fixtures gives one). The one-entry and
 //   first-code rules are asserted on every unit.
 // - The policy tests need the Polyaxion peer, as test/stage-verdicts.test.mjs does, and are skipped without it.
@@ -573,6 +574,9 @@ test('S591, PT12.3a: a compose invariant of a machine with no attached child is 
   const r = checked('lone');
   // Before S591 the machine has no composition stage, run or not run: no stage checks no-child.
   assert.ok(!machine(r.json, 'Ticket').stages.some((s) => s.stage === 'composition'), 'Ticket has no composition stage');
+  // Amendment 2: the listing changes no verdict. CLEAN, exit 0, as before S591, with the not-run property shown.
+  assert.deepEqual([r.json.verdict, r.json.exit, r.status, r.jsonStatus, machine(r.json, 'Ticket').verdict], ['CLEAN', 0, 0, 0, 'CLEAN']);
+  assert.deepEqual(verdictLines(r.text), ['verdict: CLEAN (exit 0)  lone.Ticket  over 2 states; kernel assumptions K7']);
   assert.deepEqual(props(machine(r.json, 'Ticket'), 'machine Ticket'), [
     P('known', 'invariant', 'held'),
     P('no-child', 'compose', 'not-run', { reason: NO_CHILD }),
@@ -581,7 +585,6 @@ test('S591, PT12.3a: a compose invariant of a machine with no attached child is 
     '  property  known  invariant  held',
     `  property  no-child  compose  not-run, ${NO_CHILD}`,
   ]);
-  // The verdict of this program is left open (see the readings): before S591 it is CLEAN, exit 0.
 });
 
 test('S591, PT12.3a: each property of a machine refused at stage 0 is not-run, with that refusal', { timeout: 180_000 }, () => {
@@ -634,25 +637,25 @@ test('S591, PT12.3a: a trust scope lists each policy never as <policy>.<never>, 
 });
 
 // ── One outcome per property ────────────────────────────────────────────────────────────────────────────────────────
-test('S591, PT12.3a: every property has exactly one outcome, is listed once, a finding carries the code of its first finding, and a CLEAN holds only held and ruled-out properties', { timeout: 300_000 }, () => {
+test('S591, PT12.3a: every property has exactly one outcome, is listed once, a finding carries the code of its first finding, and a CLEAN holds only held, ruled-out and unchecked not-run properties', { timeout: 300_000 }, () => {
   const names = ['clean', 'broken', 'conf', 'conf-bare', 'chat', 'lone', 'refused', ...(axionSkip ? [] : ['policies'])];
-  const settled = ['held', 'ruled-out'];
+  // Amendment 2: a property under its unit's vacuous or notRun keeps the verdict INCONCLUSIVE at best; a CLEAN lists
+  // properties that held, were ruled out, or are not-run with no notRun entry (no stage checks them).
+  const listed = (u, p) => (u.vacuous ?? []).some((v) => v.property === p.name) || (u.notRun ?? []).some((v) => v.property === p.name);
+  const allowed = (u, p) => p.outcome === 'held' || p.outcome === 'ruled-out' || (p.outcome === 'not-run' && !listed(u, p));
+  const rule = (verdict, pairs, at) => {
+    if (verdict === 'CLEAN') assert.deepEqual(pairs.filter(([u, p]) => !allowed(u, p)).map(([, p]) => p), [], `${at} is CLEAN, so each property held, was ruled out, or is checked by no stage`);
+    if (pairs.some(([u, p]) => listed(u, p))) assert.notEqual(verdict, 'CLEAN', `${at} has a property under vacuous or notRun, so it is not CLEAN`);
+  };
   for (const n of names) {
     const json = checked(n).json;
-    for (const [file, f] of filesOf(json).map((x) => [x.file, x])) {
-      // Per file: a CLEAN file lists only held and ruled-out properties; one that lists another outcome is not CLEAN.
-      // lone is left out of this rule: its verdict is the open point named in the readings.
-      if (n === 'lone') continue;
-      const all = [...(f.machines ?? []), ...(f.configurations ?? []), ...(f.policies ?? [])].flatMap((u) => props(u, `${n}: ${file}`));
-      if (f.verdict === 'CLEAN') assert.deepEqual(all.filter((p) => !settled.includes(p.outcome)), [], `${n}: ${file} is CLEAN`);
-      if (all.some((p) => p.outcome === 'vacuous' || p.outcome === 'not-run')) assert.notEqual(f.verdict, 'CLEAN', `${n}: ${file} lists a vacuous or not-run property`);
+    for (const f of filesOf(json)) {
+      const units = [...(f.machines ?? []), ...(f.configurations ?? []), ...(f.policies ?? [])];
+      rule(f.verdict, units.flatMap((u) => props(u, `${n}: ${f.file}`).map((p) => [u, p])), `${n}: ${f.file}`);
     }
     for (const [label, u] of unitsOf(json)) {
       const ps = props(u, `${n}: ${label}`);
-      if (n !== 'lone') {
-        if (u.verdict === 'CLEAN') assert.deepEqual(ps.filter((p) => !settled.includes(p.outcome)), [], `${n}: ${label} is CLEAN, so each of its properties held or was ruled out`);
-        if (ps.some((p) => p.outcome === 'vacuous' || p.outcome === 'not-run')) assert.notEqual(u.verdict, 'CLEAN', `${n}: ${label} lists a vacuous or not-run property, so it is not CLEAN`);
-      }
+      rule(u.verdict, ps.map((p) => [u, p]), `${n}: ${label}`);
       const seen = new Set();
       for (const p of ps) {
         const at = `${n}: ${label}: ${p.name}`;
@@ -770,7 +773,15 @@ const CONF_DIAGNOSTICS = {
 };
 const diagOf = (u) => (u.diagnostics ?? []).map((d) => `${d.code} ${d.property ?? ''} ${d.at?.line ?? ''}`);
 /** The verdict line and its instance lines: from `verdict:` up to the `engines:` line. */
-const verdictLines = (text) => { const l = text.split('\n'); const i = l.findIndex((x) => x.startsWith('verdict: ')); const j = l.findIndex((x, k) => k > i && x.startsWith('engines: ')); return l.slice(i, j); };
+const verdictLines = (text) => {
+  const l = text.split('\n');
+  const i = l.findIndex((x) => x.startsWith('verdict: '));
+  assert.ok(i >= 0, `the text has a verdict line:\n${text}`);
+  const j = l.findIndex((x, k) => k > i && x.startsWith('engines: '));
+  // A missing engines line would make slice(i, -1) drop the last line silently; it fails here instead.
+  assert.ok(j > i, `an engines: line follows the verdict line:\n${text}`);
+  return l.slice(i, j);
+};
 
 test('S591, PT12.3a: no verdict, exit code, diagnostic, verdict line or instance line changes; a CLEAN program stays CLEAN, with the property lines added', { timeout: 300_000 }, () => {
   // First what S591 must not change, which holds before the code as after it.
