@@ -172,8 +172,13 @@ test('RT10: each row of PT34.4\'s table is counted from the journal: refused, se
   const tone = itemOf(j, 'mit:3.1', 'desk.tone');
   assert.equal(tone?.kind, 'recalled');
   assert.ok(Object.values(tone.counts ?? {}).every((n) => n === 0), JSON.stringify(tone));
-  // Allows are counted per scope, never for an item: the scope's count is the journal's allowed events.
-  const allowed = verdicts(s.db).filter((v) => v.outcome === 'allowed').length;
+  // Allows are counted per scope, never for an item, and per decision (S592, PT34.4): the intents with an allow, each
+  // once however often it was rechecked, less those a person approved, which are counted under the item that sent them.
+  // The stale run's three allows, rechecked twice and then denied stale-allow, count once, as PT34.4 says of a
+  // rechecked allow (the reading that a call ending in a denial has no allow would give one fewer).
+  const vs = verdicts(s.db);
+  const approvedIntents = new Set(vs.filter((v) => v.outcome === 'approved').map((v) => `${v.run}|${v.intent}`));
+  const allowed = new Set(vs.filter((v) => v.outcome === 'allowed' && !approvedIntents.has(`${v.run}|${v.intent}`)).map((v) => `${v.run}|${v.intent}`)).size;
   assert.ok(allowed >= 2, `the journal holds allows: ${allowed}`);
   assert.deepEqual((j.scopes ?? []).map((x) => [x.scope, x.allowed]), [['riskdesk', allowed]]);
   for (const r of j.risks) for (const i of r.items) assert.ok(!Object.hasOwn(i.counts ?? {}, 'allowed'), `no allow is counted for ${i.id}`);

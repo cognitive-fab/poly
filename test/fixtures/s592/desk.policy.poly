@@ -1,0 +1,22 @@
+// S592 (PT9.2, PT34.4): the desk's policy, tagged (PT8.6) so the risk report lists each item under a risk. A wire is
+// refused by a rule; every refund is sent to a person; a refund is refused while the till is frozen, which the till's
+// snapshot decides at the approved re-proposal (the approval lifts the escalation, not the deny, PS8.5); a note is
+// allowed.
+module s592desk_policy
+
+policy s592-desk {
+  scope "s592desk"
+  obligation no-wire "No wire is sent." mitigates "mit:2.1" rule {
+    when effect.kind == "s592.wire"
+    require false else deny
+  }
+  obligation refund-reviewed "A person approves every refund." mitigates "mit:7.3" rule {
+    when effect.kind == "s592.refund"
+    require false else escalate
+  }
+  obligation no-refund-while-frozen "No refund while the till is frozen." mitigates "mit:4.3" rule {
+    when effect.kind == "s592.refund" && machine("s592desk.Till").till == Frozen
+    require false else deny
+    on unknown skip
+  }
+}
