@@ -170,7 +170,7 @@ export class LedgerStore extends Store {
       const t = this.db.prepare('SELECT run, seq FROM poly_timer_cause WHERE timer_id = ?').get(timer[1]) as { run: string; seq: number } | undefined;
       return t && t.run === row.instanceId ? t : null;
     }
-    const completion = /^(.+):(done|failed|exhausted|send-denied)$/.exec(row.actionId);
+    const completion = /^(.+):(done|failed|exhausted|send-denied|abstained)$/.exec(row.actionId);
     if (completion) {
       const o = this.db.prepare('SELECT instance_id, seq FROM pr_outbox WHERE intent_id = ?').get(completion[1]) as { instance_id: string; seq: number } | undefined;
       return o && o.instance_id === row.instanceId ? { run: o.instance_id, seq: o.seq } : null;
