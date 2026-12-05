@@ -1,0 +1,111 @@
+// S594 (PS7.5a, PT6.4): a session that starts a task as a detached child and wires its stop. The task starts a probe
+// of its own with a stop, so a stop reaches a grandchild through its stopped parent. The task's fetch is retried an
+// hour later, so a test can hold it in flight across the stop. `More` wires a key that a test never creates. Every
+// stop is unconditional: a machine checked alone starts in its initial state, so a stop with a require there would be
+// PL5106, and this source is the one that checks CLEAN.
+module s594session
+
+enum SessionPhase { Open, Closed }
+enum TaskPhase { Idle, Running, Fetching, Done, Stopped }
+enum ProbePhase { Idle, Live, Halted }
+
+machine Probe {
+  state {
+    phase : ProbePhase = Idle
+  }
+  terminal phase == Halted
+
+  action Begin()
+  action Halt(reason: string check { "parent-terminal" })
+
+  on Begin {
+    require phase == Idle else reject "begun"
+    phase' = Live
+  }
+  on Halt(reason) {
+    phase' = Halted
+  }
+}
+
+machine Task {
+  state {
+    phase : TaskPhase  = Idle
+    probe : Ref<Probe> = none
+  }
+  terminal phase in { Done, Stopped }
+
+  action Start()
+  action Fetch()
+  action Fetched()
+  action Finish()
+  action Stop(reason: string check { "parent-terminal" })
+
+  on Start {
+    require phase == Idle else reject "started"
+    phase' = Running
+    spawn detached Probe as p -> Begin() on parent terminal -> Halt
+    probe' = p
+  }
+  on Fetch {
+    require phase == Running else reject "not-running"
+    phase' = Fetching
+    emit fetch(1)
+  }
+  on Fetched {
+    require phase == Fetching else reject "not-fetching"
+    phase' = Running
+  }
+  on Finish {
+    require phase == Running else reject "not-running"
+    phase' = Done
+  }
+  on Stop(reason) {
+    phase' = Stopped
+  }
+
+  effect fetch(n: 0..1) {
+    kind "task.fetch"
+    labels { egress:external }
+    class reversible
+    retry { attempts 2, base 1h, timeout 30s }
+    ok -> Fetched()
+  }
+}
+
+machine Session {
+  state {
+    phase : SessionPhase = Open
+    task  : Ref<Task>    = none
+    more  : Ref<Task>    = none
+  }
+  terminal phase == Closed
+
+  action Begin()
+  action More()
+  action Close()
+
+  on Begin {
+    require phase == Open else reject "closed"
+    require task == none else reject "begun"
+    spawn detached Task as t -> Start() on parent terminal -> Stop
+    task' = t
+  }
+  on More {
+    require phase == Open else reject "closed"
+    require more == none else reject "more"
+    spawn detached Task as m -> Start() on parent terminal -> Stop
+    more' = m
+  }
+  on Close {
+    require phase == Open else reject "closed"
+    phase' = Closed
+  }
+}
+
+configuration sessions {
+  s       : Session
+  inputs  { s.Begin, s.Close }
+  bounds  { transit 3, instances 3 }
+  liveness  task-stops: forall i in Task: s.phase == Closed leads to Task[i].phase in { Done, Stopped }
+  liveness  probe-stops: forall i in Probe: s.phase == Closed leads to Probe[i].phase == Halted
+}

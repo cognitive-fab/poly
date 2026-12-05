@@ -97,6 +97,9 @@ export const FAULT_SOURCES = {
   // decision's onFailure (its action and data), so an abstention would run the failed completion. The source's two
   // outcomes name different actions with different constants, so the read-back sees the swap.
   'decision-abstain-as-failed': ['test/fixtures/s593/desk.poly'],
+  // PS7.5a, PT6.4 (S594): the parent's detachedStops, which the runtime reads to stop its detached children when it is
+  // terminal, with an entry left out, so that child would never be stopped. The session wires two stops.
+  'detached-stop-dropped': ['test/fixtures/s594/session.poly'],
   // PS18.7 (M7.5): a workflow's budget in its descriptor, which the runtime reserves on: dropped, and the order cap raised.
   'workflow-budget-dropped': ['test/fixtures/m7/workflow-budget/desk.poly'],
   'workflow-order-cap-raised': ['test/fixtures/m7/workflow-budget/desk.poly'],

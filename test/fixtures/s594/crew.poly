@@ -1,0 +1,88 @@
+// S594 (PS7.5a, PT6.4): a crew whose two wired stops do not always stop. The refuser's stop is rejected while it is
+// busy, and the lingerer's stop is accepted into a state that is not terminal. Each is PL5106 STOP_WITHOUT_EFFECT, a
+// finding, so this source is admitted only with signed acceptances, and at run time its stops are recorded as
+// `refused` (with the reason "busy") and `not-terminal`.
+module s594crew
+
+enum CrewPhase { Open, Closed }
+enum RefuserPhase { Idle, Ready, Busy, Gone }
+enum LingererPhase { Idle, Ready, Draining, Gone }
+
+machine Refuser {
+  state {
+    phase : RefuserPhase = Idle
+  }
+  terminal phase == Gone
+
+  action Start()
+  action Work()
+  action Rest()
+  action Stop(reason: string check { "parent-terminal" })
+
+  on Start {
+    require phase == Idle else reject "started"
+    phase' = Ready
+  }
+  on Work {
+    require phase == Ready else reject "not-ready"
+    phase' = Busy
+  }
+  on Rest {
+    require phase == Busy else reject "not-busy"
+    phase' = Ready
+  }
+  on Stop(reason) {
+    require phase != Busy else reject "busy"
+    phase' = Gone
+  }
+}
+
+machine Lingerer {
+  state {
+    phase : LingererPhase = Idle
+  }
+  terminal phase == Gone
+
+  action Start()
+  action Drain()
+  action Stop(reason: string check { "parent-terminal" })
+
+  on Start {
+    require phase == Idle else reject "started"
+    phase' = Ready
+  }
+  on Drain {
+    require phase == Draining else reject "not-draining"
+    phase' = Gone
+  }
+  on Stop(reason) {
+    phase' = Draining
+  }
+}
+
+machine Crew {
+  state {
+    phase   : CrewPhase      = Open
+    started : bool           = false
+    a       : Ref<Refuser>   = none
+    b       : Ref<Lingerer>  = none
+  }
+  terminal phase == Closed
+
+  action Begin()
+  action Close()
+
+  on Begin {
+    require phase == Open else reject "closed"
+    require !started else reject "begun"
+    started' = true
+    spawn detached Refuser as ra -> Start() on parent terminal -> Stop
+    a' = ra
+    spawn detached Lingerer as lb -> Start() on parent terminal -> Stop
+    b' = lb
+  }
+  on Close {
+    require phase == Open else reject "closed"
+    phase' = Closed
+  }
+}
