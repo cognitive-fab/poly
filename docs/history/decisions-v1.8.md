@@ -22,6 +22,10 @@ Not in v1.8, by the owner's word: typed shell commands (G2, L3), file tools conf
 
 A report says which properties it checked. Until v1.7 a `CLEAN` verdict printed its instance and its stages, and listed by name only the properties that failed, were vacuous or were not run, so a reader could not tell from a `CLEAN` which properties it covered. The rule is in PT12.3a: every verdict lists every property it checked, by name, kind and outcome, in the text and in the JSON report. It adds lines and fields and changes no verdict.
 
+## S592 One decision per approved call (owner, 2026-12-05)
+
+An escalated call that a person approves wrote three gate events (escalated, approved, then the re-proposal's allow), and the risk report counted it twice: under its item as escalated and approved, and again as an allow in its scope. The rule is in PT9.2: a call is one decision with its history. The journal stays append-only and keeps every event; the event that ends a decision of several events carries its `history`, and every count of the gate's work (PT34.4) counts decisions. A journal written before v1.8 is read by grouping each intent's events, so no journal is rewritten and no program changes. The kept risk reports change where they counted an approved call twice.
+
 ## Conclusion
 
 v1.8 closes the gaps the harnesses met first, each without breaking a program written for v1.7, and leaves the three larger changes for later.
