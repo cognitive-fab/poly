@@ -28,7 +28,7 @@ An escalated call that a person approves is one decision with its history, not t
 - **What changes for a reader.** The kept risk reports count fewer allows in their scope, by the approved calls they counted twice: `airline_desk` 5 to 3, `concierge` 24 to 23, `pii` 21 to 20. Their stores are unchanged. No program changes, and no journal is rewritten.
 - **Commits.** Specification `342eb509`, amendment `b64e22f0`; the writer's tests `08222f41`, `e725d2f1`; code `8d5c77e4` and `63e1badb` (a `late` engine record carries the history too).
 - **Tested.** The writer's tests pass, 9 of 9. With the files the change touches (the risk report and its kept examples, the gate, approvals, rechecks, escalate-once, budgets, sends, revocation, session replay and lineage), 235 of 235 pass on the AMD box at `63e1badb`. `poly check` on airline-desk and pii-guard is `CLEAN`, as before: S592 changes the runtime and the report, not the checker.
-- **Readings for the owner.** Three points the text leaves open were read by the code and are listed in `docs/history/decisions-v1.8.md` (S592): none moves a kept report.
+- **Ruled by the owner.** A call's first gate event carries no history; `held` and `late` records after a decision carry it; and a call is counted by its final outcome, so one that ends in a denial (`stale-allow` included) has no allow in its scope (`docs/history/decisions-v1.8.md`, S592). No kept report moves.
 
 ## Abstention as an outcome (S593, PS4.4a, PT9.2, PT9.7 rule 6)
 
@@ -41,7 +41,7 @@ A model may answer "I cannot decide", and a decision may say so in its type, so 
 - **The risk report.** An abstention is an escalation by the runtime, reason `abstained`, counted once per call.
 - **Commits.** Specification `ab1bceb4`, amendment `a66e8887`; the writer's tests `eb1f9703`, `348f2634`; code `82d3ea3a`.
 - **Tested.** With the files the change touches (the language and both surfaces, the decisions, budgets and routes, the intent machine and its conformance, translation validation and the toolchain faults, the evidence scripts, the risk report and S592's files), 1,278 of 1,279 pass on the AMD box at `82d3ea3a`, one skipped by its own condition and none failed. `poly check` gives the verdicts it gave before on hello, refunds, refunds-unguarded, airline-desk and pii-guard.
-- **A reading for the owner.** A call that abstains and is denied at its timeout keeps its allow in its scope (`docs/history/decisions-v1.8.md`, S593).
+- **Ruled by the owner.** A call is counted by its final outcome: one that abstains and is denied at its timeout has no allow in its scope.
 
 ## The test runs on v1.8.0
 
