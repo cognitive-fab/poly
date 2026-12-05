@@ -216,6 +216,9 @@ export async function riskReport(input: RiskReportInput): Promise<Record<string,
     const sentByItem = new Map<string, string>();
     const allowedIntents = new Set<string>();
     const kinds = new Map<string, string>();
+    // PT34.4, S592: a scope counts allows per decision. An allow of a call a person approved is the item's, never its
+    // scope's, whatever follows it; a rechecked call allowed again counts once.
+    const personApproved = new Set(r.events.filter((e) => e.kind === 'verdict' && e.body.stage === 'gate' && e.body.outcome === 'approved').map((e) => String(e.body.intent ?? '')));
     for (const e of r.events) {
       if (e.kind !== 'verdict' || e.body.stage !== 'gate' || !period.holds(e.at)) continue;
       const b = e.body;
@@ -226,7 +229,7 @@ export async function riskReport(input: RiskReportInput): Promise<Record<string,
         case 'allowed': {
           // A module no policy of the certificate governs is an open scope (PT9), and is said to be one.
           const s = scopes.get(r.module) ?? { scope: r.module, allowed: 0, unknownOutcomes: [], ...(r.c.docs.some((d) => d.scope === r.module) ? {} : { open: true as const }) };
-          s.allowed++;
+          if (!personApproved.has(intent) && !allowedIntents.has(intent)) s.allowed++;
           scopes.set(r.module, s);
           allowedIntents.add(intent);
           break;
