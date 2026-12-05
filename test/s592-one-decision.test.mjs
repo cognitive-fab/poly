@@ -20,9 +20,9 @@
 // Left open, and how this file reads it:
 //   - "every gate event of a call after its first carries history" is read as: the first carries none. A decision of
 //     one event carries none by the text; the first event of a longer one was written when it was the only one;
-//   - a call that is rechecked and then denied `stale-allow` (no person approved it): its allows count once in its
-//     scope, as PT34.4 says of a rechecked allow, and the denial is also the runtime's refusal. The other reading (a
-//     call that ends in a denial has no allow) gives one fewer, here and in test/s586-report.test.mjs's RT10;
+//   - a call that is rechecked and then denied `stale-allow` (no person approved it): ruled by the owner on 2026-12-05
+//     (126b9f9d, PT34.4), not read: a call is counted by its final outcome, so it has no allow in its scope, whatever
+//     allows it took on the way, and its denial is the runtime's refusal;
 //   - the `escalate-once` denial's history (stated by amendment 1) is not asserted: the only store that reaches it is
 //     finding 34's concierge run, heavier than this file's desk.
 //
@@ -142,8 +142,9 @@ test('S592 amendment 1: a rechecked call is one decision: the recheck and the se
 test('S592: poly report risks counts each call once: an approved call under its item, escalated and approved, and not again in its scope; a rechecked allow once; a deny of an approved re-proposal as the item\'s refusal (PT34.4)', { timeout: 600_000 }, async () => {
   const s = await desk();
   // What the journal holds: seven allowed events (the direct note, the rechecked note twice, the stale note three
-  // times, the approved refund), which a count of events would give the scope. A count of decisions gives three: the
-  // three notes, each once (the stale note's by this file's reading, see the top).
+  // times, the approved refund), which a count of events would give the scope. A count of decisions by their final
+  // outcome gives two: the direct note and the rechecked note, each once. The stale note ends in a denial, so it has no
+  // allow in its scope (the owner's ruling of 2026-12-05, PT34.4).
   const allowedEvents = eventsOf(s.db, 'verdict').filter((e) => e.body?.stage === 'gate' && e.body.outcome === 'allowed');
   assert.deepEqual(allowedEvents.map((e) => e.run).sort(), [RUNS.approved, RUNS.noteDirect, RUNS.noteRechecked, RUNS.noteRechecked, RUNS.noteStale, RUNS.noteStale, RUNS.noteStale].sort(), show(allowedEvents));
   const j = reportJson({ db: s.db, build: s.build, certificates: [s.certificate], trust: { [s.trust.ledger.id]: s.trust.ledger.file, [s.trust.admission.id]: s.trust.admission.file } });
@@ -154,8 +155,9 @@ test('S592: poly report risks counts each call once: an approved call under its 
   assert.equal(itemOf(j, 'mit:2.1', 's592-desk.no-wire')?.counts.refused, 1, JSON.stringify(j.risks));
   // The stale note's denial is the runtime's refusal, once.
   assert.ok((j.runtime ?? []).some((x) => x.kind === 'refused' && x.reason === 'stale-allow' && x.count === 1), JSON.stringify(j.runtime));
-  // Allows per decision: the three notes once each; the approved refund is never counted in its scope.
-  assert.deepEqual(scopes(j), { s592desk: 3 }, `allowed per decision, not per event: ${JSON.stringify(j.scopes)}`);
+  // Allows per decision, by final outcome: the two notes that end allowed, once each; the stale note ends denied and
+  // the approved refund is never counted in its scope.
+  assert.deepEqual(scopes(j), { s592desk: 2 }, `allowed per decision, by final outcome: ${JSON.stringify(j.scopes)}`);
   for (const r of j.risks) for (const i of r.items) assert.ok(!Object.hasOwn(i.counts ?? {}, 'allowed'), `no allow is counted for ${i.id}`);
 });
 
@@ -174,8 +176,9 @@ function keptFolder(dir) {
 
 /**
  * The allows of a store counted per decision, by scope: the gate events grouped by intent, in order, and an intent
- * counted once when it has an allow and no approval (an approved one is counted under its item). This file's reading
- * of PT34.4, computed from the ledger so the kept numbers below are seen to follow from it.
+ * counted once when its last decision event is an allow and no person approved it (an approved one is counted under
+ * its item). PT34.4 as the owner ruled it on 2026-12-05, computed from the ledger so the kept numbers below are seen
+ * to follow from it; no kept store holds a call that ends in a denial after an allow, so no number below moves.
  */
 function allowsPerDecision(db) {
   const byIntent = new Map();
@@ -187,7 +190,8 @@ function allowsPerDecision(db) {
   }
   const out = {};
   for (const bodies of byIntent.values()) {
-    const allow = bodies.find((b) => b.outcome === 'allowed');
+    const last = bodies.filter((b) => DECIDED.has(b.outcome)).at(-1);
+    const allow = last?.outcome === 'allowed' ? last : null;
     if (!allow || bodies.some((b) => b.outcome === 'approved')) continue;
     const scope = String(allow.session ?? '').replace(/^scope:/, '');
     out[scope] = (out[scope] ?? 0) + 1;

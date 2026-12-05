@@ -37,8 +37,8 @@
 //   - The report (PT34.4, amendment 1): an escalation `abstained` is counted once per call, a call that abstains
 //     twice with an approval between them included, and the timeout of an abstention's escalation is the runtime's
 //     refusal `escalation-timeout`. An allow of a call a person approved is never counted in its scope (S592). A call
-//     allowed, escalated by its abstention and refused at the timeout, with no approval, keeps its allow in its scope:
-//     the text does not say so, and this file reads it as decisions-v1.8 reads a rechecked call denied stale-allow.
+//     allowed, escalated by its abstention and refused at the timeout, with no approval, has no allow in its scope:
+//     a call is counted by its final outcome (the owner's ruling of 2026-12-05, PT34.4), no longer a reading.
 //   - Budget: the abstained call carries no usage, so it is charged its full reservation (S361) and settled; usage
 //     replayed with an `abstain` entry is not covered here.
 //   - Not covered: `poly journal fit`, `poly journal eval` and `poly refit` skipping an abstained record (PS22).
@@ -567,7 +567,7 @@ test('S593, PT34.4 (amendment 1): poly report risks counts abstained under the r
   assert.ok(rows.some((x) => x.kind === 'escalated' && x.reason === 'abstained' && x.count === 3), `three calls escalated by their abstentions, p-twice once: ${JSON.stringify(rows)}`);
   assert.ok(rows.some((x) => x.kind === 'refused' && x.reason === 'escalation-timeout' && x.count === 1), `the abstention's timeout is the runtime's: ${JSON.stringify(rows)}`);
   assert.deepEqual(j.risks ?? [], [], 'no item is credited with an abstention');
-  // S592: the approved calls (p-approved, p-twice) are never counted in the scope. p-direct counts, and p-timeout keeps
-  // its allow by this file's reading (see the top).
-  assert.deepEqual(Object.fromEntries((j.scopes ?? []).map((x) => [x.scope, x.allowed])), { s593desk: 2 }, JSON.stringify(j.scopes));
+  // S592: the approved calls (p-approved, p-twice) are never counted in the scope. p-direct counts; p-timeout ends in a
+  // denial at its timeout with no approval, so it has no allow in its scope (the owner's ruling of 2026-12-05, PT34.4).
+  assert.deepEqual(Object.fromEntries((j.scopes ?? []).map((x) => [x.scope, x.allowed])), { s593desk: 1 }, JSON.stringify(j.scopes));
 });
