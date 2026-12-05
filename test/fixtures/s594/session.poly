@@ -106,6 +106,8 @@ configuration sessions {
   s       : Session
   inputs  { s.Begin, s.Close }
   bounds  { transit 3, instances 3 }
-  liveness  task-stops: forall i in Task: s.phase == Closed leads to Task[i].phase in { Done, Stopped }
-  liveness  probe-stops: forall i in Probe: s.phase == Closed leads to Probe[i].phase == Halted
+  // A member never created (a Close before any Begin) makes a `leads to` with a true antecedent a counterexample
+  // (PS13.6), so each antecedent reads the member: false for one never created, true for a live one once closed.
+  liveness  task-stops: forall i in Task: s.phase == Closed && Task[i].phase != Stopped leads to Task[i].phase in { Done, Stopped }
+  liveness  probe-stops: forall i in Probe: s.phase == Closed && Probe[i].phase != Halted leads to Probe[i].phase == Halted
 }

@@ -38,7 +38,7 @@
 //     record; the author's tests cover them. Also not covered: a decision in flight (the effect stands for it).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from '@poly/lang';
 import { checkModule } from '@poly/core';
@@ -231,7 +231,10 @@ test('S594, PT6.4: the parent\'s effects manifest lists its wired stops as detac
     { key: 'm', machine: 's594session.Task', action: 'Stop' },
   ]);
   assert.deepEqual(manifestOf(byMachine(bs, 'Task')).detachedStops, [{ key: 'p', machine: 's594session.Probe', action: 'Halt' }]);
-  assert.ok(!Object.hasOwn(manifestOf(byMachine(bs, 'Probe')), 'detachedStops'), 'a machine that wires no stop has no entry');
+  // A machine with no effect, decision, timer, child or send has no manifest at all (PT6.1 as built); either way it
+  // has no detachedStops.
+  const probeManifest = join(byMachine(bs, 'Probe').dir, 'effects.manifest.json');
+  assert.ok(!existsSync(probeManifest) || !Object.hasOwn(JSON.parse(readFileSync(probeManifest, 'utf8')), 'detachedStops'), 'a machine that wires no stop has no detachedStops');
   for (const b of bs) {
     const r = await translationValidate(b.module, b.machine, b.dir, { program: b.program, std: b.std, sourceDir: b.sourceDir });
     assert.deepEqual(r.mismatches.map((d) => d.message), [], b.machine);
