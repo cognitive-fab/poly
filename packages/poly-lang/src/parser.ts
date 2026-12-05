@@ -1561,6 +1561,10 @@ class Parser {
             this.next(); this.next(); this.expect('terminal'); this.expect('->');
             base.extra.push('parent-terminal', this.ident());
           }
+        } else if (this.at('on') && this.at('parent', 1)) {
+          // PT2's second ChildWiring form (S594): a detached spawn's stop alone; the checker refuses it on an attached spawn.
+          this.next(); this.next(); this.expect('terminal'); this.expect('->');
+          base.extra.push('parent-terminal', this.ident());
         }
         break;
       case 'send':

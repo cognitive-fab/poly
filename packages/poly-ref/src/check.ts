@@ -27,6 +27,7 @@ const CODE = {
   PL3102: ['DOMAIN_ESCAPE', 'finding', 'model-check'],
   PL3201: ['DEADLOCK', 'finding', 'deadlock'],
   PL3301: ['LIVENESS_LASSO', 'finding', 'liveness'],
+  PL5106: ['STOP_WITHOUT_EFFECT', 'finding', 'model-check'],
   PL3901: ['BOUND_HIT', 'inconclusive', 'model-check'],
   PL4001: ['PATH_PROPERTY', 'finding', 'effects'],
   PL4002: ['EMIT_WITHOUT_STATE_CHANGE', 'finding', 'effects'],
@@ -183,6 +184,26 @@ export function unconstrained(module: Module, M: RMachine, path: Edge<State>[], 
     }
   }
   return false;
+}
+
+/** PS7.5a (S594): the actions the program's detached spawns wire as stops of the machine with this id. */
+function wiredStops(module: Module, program: Module[], id: string): string[] {
+  const out = new Set<string>();
+  const walk = (m: Module, body: A.Stmt[]): void => {
+    for (const s of body) {
+      if (s.kind === 'Intent' && s.op === 'spawn' && s.modifier === 'detached' && s.extra.includes('parent-terminal')) {
+        const target = s.target.includes('.') ? s.target : `${m.name}.${s.target}`;
+        if (target === id) out.add(s.extra[s.extra.indexOf('parent-terminal') + 1]);
+      }
+      if (s.kind === 'If') { walk(m, s.then); walk(m, s.else ?? []); }
+      if (s.kind === 'Match') for (const a of s.arms) walk(m, a.body);
+      if (s.kind === 'For') walk(m, s.body);
+    }
+  };
+  for (const m of [module, ...program.filter((p) => p !== module && p.name !== module.name)]) {
+    for (const d of m.decls) if (d.kind === 'Machine') for (const it of d.items) if (it.kind === 'Handler') walk(m, it.body);
+  }
+  return [...out];
 }
 
 export function checkMachine(source: Module, sourceMachine: string, opts: CheckOptions = {}): MachineReport {
@@ -419,6 +440,18 @@ export function checkMachine(source: Module, sourceMachine: string, opts: CheckO
       (f as Diagnostic & { components?: unknown[][] }).components = lassos.map((x) => x.component.map((i) => statePlain(g.states[i])));
       findings.push(f);
     }
+  }
+
+  // PS7.5a (S594): each action a detached spawn of the program wires as this machine's stop must stop it from every
+  // reachable state that is not terminal: accepted, into a terminal state. The first such state in BFS order gives the
+  // shortest witness, the path to it and then the stop.
+  const stops = (x: Edge<State>) => x.label.verdict.kind === 'accepted' && isTerminal(M, x.outcome.state);
+  for (const action of wiredStops(module, opts.program ?? [], `${module.name}.${M.name}`)) {
+    const i = g.states.findIndex((s, k) => !isTerminal(M, s) && g.out[k].some((x) => g.edges[x].label.action === action && !stops(g.edges[x])));
+    if (i < 0) continue;
+    const e = g.out[i].map((x) => g.edges[x]).find((x) => x.label.action === action && !stops(x))!;
+    const why = e.label.verdict.kind === 'rejected' ? `rejected (${e.label.verdict.reason})` : 'accepted into a state that is not terminal';
+    findings.push(finding('PL5106', M.handlers.get(action)?.id, `the stop ${action} is ${why} in a reachable state that is not terminal, so a stop sent when the parent stops does not stop ${M.name}`, trace([...pathTo(g, i), e]), { state: g.states[i] }));
   }
 
   // Deadlock (PS5.6): reachable, not terminal, and no action accepts. A service is exempt (PS1.7).

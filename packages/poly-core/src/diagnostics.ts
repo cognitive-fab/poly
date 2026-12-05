@@ -105,6 +105,7 @@ export const CODES: Record<string, CodeInfo> = {
   PL5104: { name: 'SIGNAL_TO_ABSENT_CHILD', stage: 'composition', severity: 'finding' },
   // S66 (provisional): one step signals one child with one action twice; the kernel poisons the step.
   PL5105: { name: 'DUPLICATE_SIGNAL', stage: 'types', severity: 'error' },
+  PL5106: { name: 'STOP_WITHOUT_EFFECT', stage: 'model-check', severity: 'finding' },
   // PS7.2: a cascade deeper than 8.
   PL5201: { name: 'CASCADE_DEPTH', stage: 'composition', severity: 'finding' },
   // PS13.5: a configuration's bounds, reported, never silently applied.

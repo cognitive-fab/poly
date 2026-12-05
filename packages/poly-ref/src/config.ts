@@ -397,6 +397,16 @@ export function configurationSystem(decl: A.Configuration, instances: ConfigInst
       // PS8.7: a send between two trust scopes waits for the gate.
       next.push({ ...(inst.scope !== instances[t].scope ? { target: t, action: x.action, data: x.data, gate: 'pending' as const, from: k } : { target: t, action: x.action, data: x.data }), ...(origin ? { origin } : {}) });
     }
+    // PS7.5a (S594): a step that makes the instance terminal sends each stop it wired to the child at that key while it
+    // is active (it has a state and is not terminal, its creation message still in transit included), as a message.
+    if (st.verdict.kind === 'accepted' && !collision && !over && sigma[k] !== null && isTerminal(inst.machine, sigma[k]!)) {
+      for (const d of inst.machine.detached) {
+        if (!d.stop) continue;
+        const t = index.get(`${inst.name}/${d.key}`);
+        if (t === undefined || sigma[t] === null || isTerminal(instances[t].machine, sigma[t]!)) continue;
+        next.push({ target: t, action: d.stop.action, data: d.stop.reason ? { reason: 'parent-terminal' } : {}, ...(origin ? { origin } : {}) });
+      }
+    }
     const label: GlobalLabel = { action, data, verdict: st.verdict, effects: st.effects, via, instance: k, toNone, ...(absent ? { absent } : {}), ...(creation ? { creation } : {}) };
     // PS15.5: a firing disarms its key first; then, in statement order, a cancel disarms a key and an after arms it,
     // replacing a timer the key already has (one pending firing per key).

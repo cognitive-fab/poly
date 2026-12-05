@@ -135,6 +135,18 @@ export async function readBack(module: A.Module, M: RMachine, dir: string, state
       const walkTimers = (body: A.Stmt[]): void => { for (const s of body) { if (s.kind === 'Intent' && s.op === 'after') timed.add(s.target); if (s.kind === 'If') { walkTimers(s.then); walkTimers(s.else ?? []); } if (s.kind === 'Match') for (const a of s.arms) walkTimers(a.body); if (s.kind === 'For') walkTimers(s.body); } };
       for (const h of M.handlers.values()) walkTimers(h.body);
       differ('effects.manifest.json timerTargets', (manifest as { timerTargets?: string[] }).timerTargets ?? [], [...timed].sort());
+      // PT6.4 (S594): the stops wired on detached spawns, read from the handlers here in source order, not from the lowering.
+      const stops: { key: string; machine: string; action: string }[] = [];
+      const walkStops = (body: A.Stmt[]): void => {
+        for (const s of body) {
+          if (s.kind === 'Intent' && s.op === 'spawn' && s.modifier === 'detached' && s.as && !s.index && s.extra.includes('parent-terminal')) stops.push({ key: s.as, machine: s.target.includes('.') ? s.target : `${module.name}.${s.target}`, action: s.extra[s.extra.indexOf('parent-terminal') + 1] });
+          if (s.kind === 'If') { walkStops(s.then); walkStops(s.else ?? []); }
+          if (s.kind === 'Match') for (const a of s.arms) walkStops(a.body);
+          if (s.kind === 'For') walkStops(s.body);
+        }
+      };
+      for (const it of decl.items) if (it.kind === 'Handler') walkStops(it.body);
+      differ('effects.manifest.json detachedStops', (manifest as { detachedStops?: unknown[] }).detachedStops ?? [], stops);
       differ('effects.manifest.json kinds', Object.keys(manifest.effects).sort(), [...byKind.keys(), ...decisions.map((d) => M.decisions.get(d.name)!.kind), ...[...judged].map((d) => `outcome.${d}`)].sort());
       for (const d of judged) {
         differ(`effects.manifest.json outcome.${d}`, manifest.effects[`outcome.${d}`] ?? null, { payloadSchema: { outcome: { type: 'string', required: true } }, retry: { maxAttempts: 1, baseMs: 500, timeoutMs: 30000 }, class: 'none', outcome: { decision: d } });

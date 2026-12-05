@@ -1916,6 +1916,7 @@ class Checker {
         this.facts!.childKeyDomains.set(spec.onComplete, [...keys, ...mine.filter((k) => !keys.includes(k))]);
       }
     }
+    if (spec.onParentTerminal && !spec.onComplete) this.err('PL1201', s, `an attached spawn writes on complete before on parent terminal; the bare form is a detached spawn's stop (PT2, S594)`);
     if (spec.onParentTerminal) {
       const act = actionOf(child, spec.onParentTerminal);
       if (!act) this.err('PL1001', s, `on parent terminal -> ${spec.onParentTerminal}: no action ${spec.onParentTerminal} in ${child.name}`);
@@ -1935,7 +1936,15 @@ class Checker {
     const spec = childSpec(s, this.module.name);
     const child = this.childMachine(s);
     if (spec.onComplete) this.err('PL1201', s, `a detached child takes no on complete wiring: its completion is a message it sends (PT6.4, S60)`);
-    if (spec.onParentTerminal) this.err('PL1201', s, `a detached child is a separate actor, not part of its parent's cascade, so it takes no on parent terminal wiring (PS7.5)`);
+    // PS7.5a, PT6.4 (S594): a detached spawn may wire its stop, which the runtime sends when the parent stops.
+    if (spec.onParentTerminal && child) {
+      const act = child.items.find((i): i is A.Action => i.kind === 'Action' && i.name === spec.onParentTerminal);
+      if (!act) this.err('PL1001', s, `on parent terminal -> ${spec.onParentTerminal}: no action ${spec.onParentTerminal} in ${child.name}`);
+      else {
+        if (!child.items.some((i) => i.kind === 'Handler' && i.action === spec.onParentTerminal)) this.errOnce('PL6101', act, `stop action ${child.name}.${spec.onParentTerminal} has no handler, so the runtime cannot deliver it; add a handler (S594)`);
+        this.cancelParams(act, child);
+      }
+    }
     if (child && spec.create) {
       const act = child.items.find((i): i is A.Action => i.kind === 'Action' && i.name === spec.create);
       if (!act) { this.err('PL1001', s, `${child.name} has no action ${spec.create}`); for (const a of s.args) this.typeOf(a.value, scope); }

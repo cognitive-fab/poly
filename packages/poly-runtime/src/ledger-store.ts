@@ -175,6 +175,12 @@ export class LedgerStore extends Store {
       const o = this.db.prepare('SELECT instance_id, seq FROM pr_outbox WHERE intent_id = ?').get(completion[1]) as { instance_id: string; seq: number } | undefined;
       return o && o.instance_id === row.instanceId ? { run: o.instance_id, seq: o.seq } : null;
     }
+    // PS7.5a (S594): a stop is caused by its parent's terminal step, the parent's last.
+    const stop = /^stop:(.+)$/.exec(row.actionId);
+    if (stop && row.instanceId.startsWith(`${stop[1]}/`)) {
+      const last = this.db.prepare('SELECT MAX(seq) AS seq FROM pr_journal WHERE instance_id = ?').get(stop[1]) as { seq: number | null } | undefined;
+      return last?.seq !== null && last?.seq !== undefined ? { run: stop[1], seq: last.seq } : null;
+    }
     // A delivered message's action id is its intent id; the message must be addressed to this instance with this action.
     const m = this.db.prepare("SELECT instance_id, seq, payload FROM pr_outbox WHERE intent_id = ? AND kind = 'sendTo'").get(row.actionId) as { instance_id: string; seq: number; payload: string } | undefined;
     if (m) {
@@ -212,6 +218,12 @@ export class LedgerStore extends Store {
   override initSync(): this {
     super.initSync();
     this.db.exec(LEDGER_SCHEMA);
+    // PS7.5a (S594): the parents whose wired children are all stopped and recorded. A store made before v1.8 gets the
+    // table with its terminal instances already in it, so no stop is sent or recorded for a run that ended before.
+    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'poly_stopped'").get()) {
+      this.db.exec('CREATE TABLE poly_stopped (parent TEXT PRIMARY KEY)');
+      this.db.exec("INSERT INTO poly_stopped (parent) SELECT instance_id FROM pr_instance WHERE status = 'terminal'");
+    }
     // PS17.4: the content store's taint metadata and the item sets retrievals return (M10).
     this.db.exec(MEMORY_SCHEMA);
     initJournalTables(this);

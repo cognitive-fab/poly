@@ -373,7 +373,7 @@ export class PolyRuntime {
       reserveAttempt: (row, attempt) => this.#routing.reserveAttempt(row, attempt),
       orderAttemptEnded: (row, attempt, report) => this.#routing.orderAttemptEnded(row, attempt, report),
       issueRoute: (row, decl) => this.#issueRoute(row, decl),
-      sweep: () => this.#sweepRoutes(),
+      sweep: async () => { await this.#sweepRoutes(); await this.stopChildren(); },
       channelOf: (row) => {
         const m = /^channel\.([A-Za-z_][A-Za-z0-9_]*)\.send$/.exec(row.kind);
         const d = m && verified.channels.find((c) => c.channel === m[1]);
@@ -1475,7 +1475,10 @@ export class PolyRuntime {
     const evidenceKey = `${instanceId}\u0000${actionId}`;
     if (evidence && (evidence.verifiedAt !== undefined || evidence.statusAt !== undefined || evidence.mandates?.length)) this.store.pending.set(evidenceKey, { ...(this.store.pending.get(evidenceKey) ?? {}), evidence: { ...(evidence.verifiedAt !== undefined ? { verifiedAt: evidence.verifiedAt } : {}), ...(evidence.statusAt !== undefined ? { statusAt: evidence.statusAt } : {}), ...(evidence.mandates?.length ? { mandates: evidence.mandates } : {}) } });
     try {
-      return await this.kernel.dispatch(instanceId, action, payload, actionId);
+      const r = await this.kernel.dispatch(instanceId, action, payload, actionId);
+      // PS7.5a (S594): a step that stops an instance stops its wired children, and records each.
+      if (r.terminal) await this.stopChildren();
+      return r;
     } catch (e) {
       if (e instanceof InputOutsideType) {
         await this.store.insertAudit({ at: this.now(), instanceId, action, actionId, rule: 'S140', reason: e.message });
@@ -1487,6 +1490,59 @@ export class PolyRuntime {
     } finally {
       this.store.outside.delete(`${instanceId}\u0000${actionId}`);
       if (evidence) this.store.pending.delete(evidenceKey);
+    }
+  }
+
+  /**
+   * PS7.5a, PT6.4 (S594): for every terminal instance, each child it wired a stop to is stopped and recorded once. A
+   * detached child at `<P>/<key>` that is active is sent its stop under the action id `stop:<P>`; one already
+   * terminal is recorded `already-terminal`; a key never created writes nothing. An attached child's parent-terminal
+   * cancel, which the kernel delivered in the parent's cascade, is recorded from its step. Each record is the ledger
+   * event `verdict { stage: "stop", child, action, outcome }` on the parent's run, written after the child's step and in
+   * its transaction, read from the child's state after it. A child the stop makes terminal is stopped in turn, so the
+   * pass repeats until nothing is left; a parent whose children are all recorded is marked and not read again.
+   */
+  async stopChildren(): Promise<void> {
+    for (;;) {
+      const open = this.store.db.prepare("SELECT instance_id, machine_id FROM pr_instance WHERE status = 'terminal' AND instance_id NOT IN (SELECT parent FROM poly_stopped)").all() as { instance_id: string; machine_id: string }[];
+      let progress = false;
+      for (const p of open) {
+        const recorded = new Set(this.store.db.prepare("SELECT event FROM poly_ledger WHERE run = ? AND kind = 'verdict'").all(p.instance_id)
+          .map((r: { event: string }) => JSON.parse(r.event).body).filter((b: { stage?: string }) => b?.stage === 'stop').map((b: { child: string }) => b.child));
+        const record = (child: string, action: string, outcome: string, reason?: string) => {
+          this.store.appendEvent(p.instance_id, 'verdict', { stage: 'stop', child, action, outcome, ...(outcome === 'refused' ? { reason: reason ?? null } : {}) }, this.now());
+          progress = true;
+        };
+        const stops = (this.verified.machines.find((m) => m.id === p.machine_id)?.manifest as { detachedStops?: { key: string; machine: string; action: string }[] } | null)?.detachedStops ?? [];
+        for (const s of stops) {
+          const child = `${p.instance_id}/${s.key}`;
+          if (recorded.has(child)) continue;
+          const c = await this.store.getInstance(child);
+          if (!c) continue;
+          if (c.status !== 'active') { await this.store.txn(() => record(child, s.action, 'already-terminal')); continue; }
+          const declares = this.verified.machines.find((m) => m.id === c.machine_id)?.types.get(s.action)?.some(([name]) => name === 'reason') ?? false;
+          await this.store.txn(async () => {
+            const r = await this.kernel.dispatch(child, s.action, declares ? { reason: 'parent-terminal' } : {}, `stop:${p.instance_id}`);
+            const row = (await this.kernel.getJournal(child)).find((x: { action_id: string }) => x.action_id === `stop:${p.instance_id}`) as { step_kind: string; reject_reason?: string | null } | undefined;
+            const kind = r.deduped ? row?.step_kind : r.stepKind;
+            const after = await this.store.getInstance(child);
+            if (kind === 'accepted') record(child, s.action, after?.status === 'terminal' ? 'stopped' : 'not-terminal');
+            else record(child, s.action, 'refused', (r.deduped ? row?.reject_reason : r.rejectReason) ?? kind ?? 'rejected');
+          });
+        }
+        for (const c of this.store.db.prepare('SELECT instance_id, status, on_parent_terminal FROM pr_instance WHERE parent_instance_id = ? ORDER BY child_of_seq').all(p.instance_id) as { instance_id: string; status: string; on_parent_terminal: string | null }[]) {
+          if (!c.on_parent_terminal || recorded.has(c.instance_id)) continue;
+          const row = (await this.kernel.getJournal(c.instance_id)).find((x: { action_id: string }) => x.action_id === `parent:${p.instance_id}:terminal:${c.instance_id}`) as { step_kind: string; reject_reason?: string | null } | undefined;
+          await this.store.txn(() => {
+            if (!row) record(c.instance_id, c.on_parent_terminal!, 'already-terminal');
+            else if (row.step_kind === 'accepted') record(c.instance_id, c.on_parent_terminal!, c.status === 'terminal' ? 'stopped' : 'not-terminal');
+            else record(c.instance_id, c.on_parent_terminal!, 'refused', row.reject_reason ?? row.step_kind);
+          });
+        }
+        await this.store.txn(() => { this.store.db.prepare('INSERT OR IGNORE INTO poly_stopped (parent) VALUES (?)').run(p.instance_id); });
+        progress = true;
+      }
+      if (!progress) return;
     }
   }
 
