@@ -30,6 +30,19 @@ An escalated call that a person approves is one decision with its history, not t
 - **Tested.** The writer's tests pass, 9 of 9. With the files the change touches (the risk report and its kept examples, the gate, approvals, rechecks, escalate-once, budgets, sends, revocation, session replay and lineage), 235 of 235 pass on the AMD box at `63e1badb`. `poly check` on airline-desk and pii-guard is `CLEAN`, as before: S592 changes the runtime and the report, not the checker.
 - **Readings for the owner.** Three points the text leaves open were read by the code and are listed in `docs/history/decisions-v1.8.md` (S592): none moves a kept report.
 
+## Abstention as an outcome (S593, PS4.4a, PT9.2, PT9.7 rule 6)
+
+A model may answer "I cannot decide", and a decision may say so in its type, so a host no longer reads the answer's kind itself.
+
+- **The language.** `abstained -> A(args)` in a decision, once, beside `ok` and `failed`; `abstained('A', args)` in the embedded surface. Check explores `A` as it explores `failed`. A routed decision may not write it (`PL6205 ABSTENTION_ON_ROUTED_DECISION`).
+- **At run time.** A provider answers `{ abstain: { reason } }`; the recorded provider replays an entry `abstain: "<reason>"`. The runtime escalates the call with the reason `abstained`, and keeps the model's words in the store by digest, never in the journal. The call's `decision` event records `abstained: true` with its cost. A person's approval has the decision asked again; with no approval before the timeout, the machine receives `A`. An intent goes back to the gate at most twice in all, by a recheck or an abstention; at that bound the abstention is the call's result and `A` is delivered.
+- **The intent machine.** `OutboxIntent` gains the action `Abstain`. It adds transitions and no state, and changes no field, so an intent kept by v1.7 is still a state of it.
+- **What does not change.** A decision that does not write `abstained` is read as in v1.7. No program changes.
+- **The risk report.** An abstention is an escalation by the runtime, reason `abstained`, counted once per call.
+- **Commits.** Specification `ab1bceb4`, amendment `a66e8887`; the writer's tests `eb1f9703`, `348f2634`; code `82d3ea3a`.
+- **Tested.** With the files the change touches (the language and both surfaces, the decisions, budgets and routes, the intent machine and its conformance, translation validation and the toolchain faults, the evidence scripts, the risk report and S592's files), 1,278 of 1,279 pass on the AMD box at `82d3ea3a`, one skipped by its own condition and none failed. `poly check` gives the verdicts it gave before on hello, refunds, refunds-unguarded, airline-desk and pii-guard.
+- **A reading for the owner.** A call that abstains and is denied at its timeout keeps its allow in its scope (`docs/history/decisions-v1.8.md`, S593).
+
 ## The test runs on v1.8.0
 
 To be filled in from the release run on the AMD box.
@@ -46,6 +59,7 @@ To be written when the five items have landed.
 
 - **Property:** a rule a program states about its behaviour, checked by `poly check`: an invariant, a step, reject, path or compose property, a `never` statement, or a liveness property.
 - **Outcome:** what the check found for one property: held, a finding, vacuous, not run, or ruled out.
+- **Abstention:** a decision's answer that it cannot decide, typed as the decision's `abstained` outcome and sent to a person. It is not the `abstain` of the Polyx advisor, which declines to advise and decides nothing.
 - **Decision:** the gate's answer on one call, whatever path it takes: allowed or denied at once, or escalated, then approved and decided again, timed out, or still open.
 - **History:** the earlier decision events of a call, carried by each later gate event of the same call.
 - **Rule 7a:** the order of work: the specification first, then tests by someone who has read only it, then the code.
