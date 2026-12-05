@@ -26,6 +26,7 @@ import { expandChannels, expandCredentials, expandRoutes, type ChannelPlan, cano
 import type * as A from '@poly/core';
 import { lowerMachine, type PolicyFault } from '@poly/lower';
 import { attachFixes } from './fixes.js';
+import { configurationProperties, machineProperties, scopeProperties, type PropertyEntry } from './properties.js';
 import { exportable } from './witness.js';
 import { handlerClosure } from './handlers.js';
 import { policyReports, type PolicyReport } from './policies.js';
@@ -79,6 +80,8 @@ export interface MachineCheck {
   ruledOut?: { property: string; configurations: string[]; witness?: Witness }[];
   /** PT14a: the result cache's key for the stages from validate() on, and whether they were read from it. */
   cache?: { key: string; hit: boolean };
+  /** PT12.3a, S591: every property of the machine, by name, kind and outcome, in the order of its source. */
+  properties?: PropertyEntry[];
 }
 
 /** The model-check stage's own diagnostics, so that its verdict can be recomputed when a finding is ruled out. */
@@ -122,6 +125,8 @@ export interface InstanceRecord {
 /** Stage 4b for one configuration (PS13): poly-ref's exploration of its global states. */
 export interface ConfigCheck {
   configuration: string;
+  /** PT12.3a, S591: its own properties, then each instance's never statements, by name, kind and outcome. */
+  properties?: PropertyEntry[];
   /** PS5.2a (S178): the never statements of each instance's machine, checked on its global steps. */
   nevers?: { instance: string; machine: string; property: string; violated: boolean }[];
   /** PS15.5 (A-F2, as ruled): whose never statements this configuration checked, and whose it left to their own. */
@@ -318,6 +323,8 @@ export async function checkFile(file: string, opts: CheckOptions = {}): Promise<
   if (Object.keys(libs).length) routingLibs.set(report, libs);
   const module = expansion.module;
   const program = [...uses.program.filter((m) => m !== original), module, ...expansion.extra];
+  // PT12.3a (S591): the modules the report's machines come from, so each machine's properties are read from its source.
+  programOf.set(report, program);
   // PT10e: the profiles of the providers the program's credentials name, under the same std as its modules.
   const providers = resolveProviders(program, opts.std ?? STD);
   // PT10r: the price tables and calibration maps the routes name, beside the source.
@@ -1225,6 +1232,30 @@ function instanceRecord(ref: MachineReport, engines: Record<string, string>, ref
 const usesFiles = new WeakMap<CheckReport, Map<string, string>>();
 /** PS18.0, PT10e: the std modules a report's routes, budgets and credentials were instantiated from. */
 const routingLibs = new WeakMap<CheckReport, Record<string, { file: string; digest: string }>>();
+/**
+ * PT12.3a (S591): every property of each machine, configuration and scope of the report, by name, kind and outcome.
+ * A machine of a channel's conversation or a credential's Grant is found in the expanded program, by its last name.
+ */
+function attachProperties(report: CheckReport, module: Module): void {
+  const program = programOf.get(report) ?? [module];
+  const decls = (m: Module) => m.decls.filter((d): d is A.Machine => d.kind === 'Machine');
+  const machineNamed = (name: string): A.Machine | undefined => {
+    const own = decls(module).find((d) => d.name === name);
+    if (own) return own;
+    const last = name.slice(name.lastIndexOf('.') + 1);
+    const home = name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : null;
+    const modules = home ? program.filter((m) => m.name === home || m.name.endsWith('.' + home)) : program;
+    return modules.flatMap(decls).find((d) => d.name === last);
+  };
+  for (const m of report.machines) m.properties = machineProperties(machineNamed(m.machine), m);
+  const configs = module.decls.filter((d): d is A.Configuration => d.kind === 'Configuration');
+  for (const c of report.configurations) c.properties = configurationProperties(configs.find((d) => d.name === c.configuration), c, (path) => machineNamed(path.join('.')));
+  const policies = module.decls.filter((d): d is A.Policy => d.kind === 'Policy');
+  for (const p of report.policies) p.properties = scopeProperties(policies.filter((d) => d.scope === p.scope), p);
+}
+
+/** PT12.3a (S591): the program a report checked, expanded, where its machines' declarations are found. */
+const programOf = new WeakMap<CheckReport, Module[]>();
 
 function finish(report: CheckReport, module?: Module): CheckReport {
   // S190: the modules whose enums a machine's build uses, from each contract, with the file each was read from.
@@ -1242,6 +1273,7 @@ function finish(report: CheckReport, module?: Module): CheckReport {
   // machine or configuration it is about, so the same trace in another version of the module, or in another
   // machine with the same defect, is another witness.
   if (module) {
+    attachProperties(report, module);
     report.moduleDigest = digest(module);
     const scoped = [
       ...report.diagnostics.map((d) => ({ d, subject: d.at.machine ?? null })),

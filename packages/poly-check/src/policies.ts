@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { PropertyEntry } from './properties.js';
 import { checkPolicies, policyProgram, loadCatalogs, diag, type Diagnostic, type Module, type Policy, type Verdict, type WitnessStep } from '@poly/core';
 import { lowerPolicyScope, type PolicyDoc, type PolicyFault } from '@poly/lower';
 import { policyFacts, checkNever, validatePolicy, proposalTable, evalPolicyExpr, initialSigma, dischargeCheck, unattributedEffects, type PolicyFacts } from '@poly/ref';
@@ -30,6 +31,8 @@ export interface PolicyReport {
   artefact?: { path: string; digest: string };
   /** S147: the machines the scope's policies read with machine(…). */
   reads: string[];
+  /** PT12.3a, S591: each policy never statement of the scope, by name, kind and outcome. */
+  properties?: PropertyEntry[];
 }
 
 export const policySlug = (scope: string) => scope.replace(/[^A-Za-z0-9._-]/g, '_');
