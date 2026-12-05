@@ -1,39 +1,39 @@
 // S591, PT12.3a: every property by name. Written by a separate writer (rule 7a) from the paragraph "Every property by
-// name (S591, v1.8)" of PT12.3a and its bullets, before any code. Light: no model call, no network, short child
-// processes only. The fixtures are written to temporary folders by the tests themselves, so each test shows the source
-// it reads, and nothing is written beside a source in the repository.
+// name (S591, v1.8)" of PT12.3a and its bullets, before any code, and brought in line with its amendment 1 (b247d83f):
+// a CLEAN holds only held and ruled-out properties; not-run also covers a property no stage checked, with the reason
+// its stage did not run; the order of a configuration's and a scope's properties is fixed; an unselected configuration
+// is not listed property by property; a scope with no never has []; the schema describes configurations and policies.
+// Light: no model call, no network, short child processes only. The fixtures are written to temporary folders by the
+// tests themselves, so each test shows the source it reads, and nothing is written beside a source in the repository.
 //
 // Readings chosen where the paragraph leaves a detail open:
-// - "Which properties" is read as the whole list: a machine lists its invariant, step, reject, path and compose
-//   properties, its `never … emit` statements and its liveness properties, and nothing else (no automatic property such
-//   as `domain:`, deadlock or emission without a state change). A trust scope lists its policies' `never` statements and
-//   no obligation. So the tests compare the whole array.
+// - "Which properties" and "What is not listed" are read as the whole list, so the tests compare the whole array.
 // - An entry holds exactly `name`, `kind` and `outcome`, with `code` only for `finding` and `reason` only for `not-run`.
 // - A configuration's `invariant` has kind `invariant`, its `liveness` kind `liveness`, and `<instance>.<never>` kind
 //   `never`. A machine's `never` that is ruled out has kind `never`, outcome `ruled-out` and no code.
-// - "In the order of the source" for a configuration: its own properties keep their declaration order among
-//   themselves, and each instance's `never` statements keep the machine's declaration order among themselves. Where the
-//   instances' `never` statements fall beside the configuration's own properties, and which instance comes first, is
-//   not asserted (the paragraph does not fix it). The text lines and the JSON array are read as one order, since both
-//   are "in the order of the source".
-// - "The code of its first" finding is the code of the first diagnostic, in the unit's `diagnostics` array, of severity
-//   `finding` whose `property` is the property's name. "With the reason" is the reason of the unit's `notRun` entry for
-//   that property, the same string in the JSON and after `, ` in the text.
+// - "The code of its first in the unit's diagnostics" is the first diagnostic of severity `finding` whose `property`
+//   is the property's name. A property listed under `notRun` is `not-run` with that entry's reason, the same string in
+//   the JSON and after `, ` in the text.
+// - "That stage's refusal", for a machine refused at stage 0, is the reason its later stages are listed not run with
+//   (`the program was refused at stage 0` today); the test reads it from the report's stage entries.
+// - "The project's order of files" is the order of the report's `files`. A scope's policies in two files are refused
+//   today (PL1002), so the scope fixture holds two policies in one file, and the order across files is not built.
 // - "Under each stage line, after its other lines": the property lines are the last lines of the unit's block (the
 //   indented lines after its stage line, up to the next line that is not indented), one per property and contiguous. A
-//   unit with no property has no property line.
-// - "The schema states the field": `files[].machines[]` in schemas/check.output.json declares `properties` as an array
-//   whose items declare `name`, `kind` and `outcome`. The schema describes no `configurations` or `policies` today; the
-//   same is asserted of them only where the schema describes them.
+//   unit with no property has no property line. An unselected configuration has no property line anywhere.
+// - "A CLEAN holds only held and ruled-out properties" is asserted per unit and per file: a unit or file whose verdict
+//   is CLEAN lists no other outcome, and one that lists a vacuous or not-run property is not CLEAN.
 // - "What does not change" is compared with the output of the tree before S591 (v1.7's behaviour), recorded below as
 //   literal strings: the verdict, the exit code, each unit's diagnostics (code, property, line), the verdict line with
 //   its instance lines, and the `vacuous:` and `not run:` lines. The `engines:` line is left out, since its versions
 //   move. The certificate is not compared here: it needs an admission, which is heavier than this file.
-// - Not built by a fixture: a property with several findings (none of these fixtures gives one), and a machine or
-//   configuration property listed as not run (no source here puts one in a machine's or configuration's `notRun`).
-//   The scope fixture reaches `not-run` with its reason. The one-entry and first-code rules are asserted on every unit.
-// - The policy tests need the Polyaxion peer, as test/stage-verdicts.test.mjs does, and are skipped without it. They
-//   assert only the scope's properties and lines, not its verdict, which the optional polycheck peer can change.
+// - Left open on purpose: the verdict of `lone`, a machine whose only unchecked property is a compose invariant with no
+//   attached child. It checks CLEAN, exit 0, before S591. Amendment 1 makes that property not-run, and a not-run property
+//   makes the verdict INCONCLUSIVE at best; "What does not change" says a program CLEAN under v1.7 stays CLEAN. The two
+//   cannot both hold for it, so neither verdict is asserted, and the CLEAN rule above is not applied to it.
+// - Not built by a fixture: a property with several findings (none of these fixtures gives one). The one-entry and
+//   first-code rules are asserted on every unit.
+// - The policy tests need the Polyaxion peer, as test/stage-verdicts.test.mjs does, and are skipped without it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -231,6 +231,35 @@ const CONF = [
   '',
 ].join('\n');
 
+// Amendment 1: a compose invariant of a machine with no attached child is checked by no stage (the machine has no
+// composition stage, before S591), so it is not-run with the reason `the machine has no attached child`; the invariant
+// beside it is held. The same machine with a type error is refused at stage 0, and each of its properties is not-run
+// with that refusal.
+const LONE = [
+  'module lone',
+  '',
+  'enum Status { Open, Done }',
+  '',
+  'machine Ticket {',
+  '  state { status : Status = Open }',
+  '  terminal status in { Done }',
+  '',
+  '  action Close()',
+  '',
+  '  on Close {',
+  '    require status == Open else reject "closed"',
+  "    status' = Done",
+  '  }',
+  '',
+  '  invariant known: status in { Open, Done }',
+  '  compose invariant no-child: parent.status == Done implies parent.status != Open',
+  '}',
+  '',
+].join('\n');
+const REFUSED = LONE.replace('module lone', 'module refused').replace("    status' = Done", "    status' = true")
+  .replace('  compose invariant no-child: parent.status == Done implies parent.status != Open\n', '  step property closes: (action == Close) implies post.status == Done\n');
+const NO_CHILD = 'the machine has no attached child';
+
 // PS5.2a: test/fixtures/m9/chat-ruled-out-plain.poly, read and copied to a temporary folder. Alone, Chat's never has
 // a finding whose witness needs a Reply nothing sent; the configuration pair, the only one that includes Chat, rules it
 // out, and there the never is vacuous.
@@ -260,6 +289,45 @@ const GUARD = [
   '    require false else deny',
   '  }',
   '  never fee-compensable "No compensable fee.": allow when effect.kind == "payment.fee" && effect.class == "compensable"',
+  '}',
+  '',
+  // A second policy of the same scope in the same file: its never comes after guard's, in the order of the source.
+  'policy extra {',
+  '  scope "orders"',
+  '  never extra-no-fee "No fee, from a second policy.": allow when effect.kind == "payment.fee"',
+  '}',
+  '',
+].join('\n');
+// A scope whose policy holds an obligation and no never: its properties are [].
+const KIOSK = [
+  'module kiosk',
+  '',
+  'machine Kiosk {',
+  '  state { on : bool = false }',
+  '  terminal on',
+  '  action Print()',
+  '  on Print {',
+  '    require !on else reject "on"',
+  "    on' = true",
+  '    emit print(1)',
+  '  }',
+  '  effect print(n: 0..1) {',
+  '    kind "kiosk.print"',
+  '    labels { write:store }',
+  '    class compensable',
+  '  }',
+  '}',
+  '',
+].join('\n');
+const KIOSK_RULES = [
+  'module kiosk_policy',
+  '',
+  'policy kiosk-rules {',
+  '  scope "kiosk"',
+  '  obligation print-ok "Printing is allowed." rule {',
+  '    when effect.kind == "kiosk.print"',
+  '    require true else deny',
+  '  }',
   '}',
   '',
 ].join('\n');
@@ -352,20 +420,24 @@ function poly(args, cwd) {
 const runs = new Map();
 function checked(name) {
   if (runs.has(name)) return runs.get(name);
-  let dir; let target;
+  let dir; let target; let extra = [];
   if (name === 'policies') {
     dir = write(tmp(name), {
       'poly.json': JSON.stringify({ poly: '1', name: 's591-policies', modules: ['src/*.poly'] }),
       'src/orders.poly': ORDERS_SRC, 'src/guard.policy.poly': GUARD, 'src/tagger.poly': TAGGER, 'src/tag.policy.poly': TAG_GUARD,
+      'src/kiosk.poly': KIOSK, 'src/kiosk.policy.poly': KIOSK_RULES,
     });
     target = dir;
   } else {
-    const src = { clean: CLEAN_SRC, broken: BROKEN_SRC, conf: CONF, chat: CHAT_SRC }[name];
-    dir = write(tmp(name), { [`${name}.poly`]: src });
-    target = join(dir, `${name}.poly`);
+    // conf-bare is conf checked with --config bare: the configuration pair is not selected.
+    const file = name === 'conf-bare' ? 'conf' : name;
+    if (name === 'conf-bare') extra = ['--config', 'bare'];
+    const src = { clean: CLEAN_SRC, broken: BROKEN_SRC, conf: CONF, chat: CHAT_SRC, lone: LONE, refused: REFUSED }[file];
+    dir = write(tmp(name), { [`${file}.poly`]: src });
+    target = join(dir, `${file}.poly`);
   }
-  const text = poly(['check', target, '--no-cache'], dir);
-  const js = poly(['check', target, '--no-cache', '--json'], dir);
+  const text = poly(['check', target, '--no-cache', ...extra], dir);
+  const js = poly(['check', target, '--no-cache', '--json', ...extra], dir);
   let json;
   try { json = JSON.parse(js.out); } catch (e) { assert.fail(`${name}: --json printed no JSON (${e.message}): ${js.out.slice(0, 400)} ${js.err.slice(0, 400)}`); }
   const r = { text: text.out.replace(/\r\n/g, '\n'), status: text.status, jsonStatus: js.status, json };
@@ -460,18 +532,11 @@ const pairNevers = (i) => [
   P(`${i}.no-tick-from-one`, 'never', 'finding', { code: 'PL3002' }),
   P(`${i}.no-tick-from-zero`, 'never', 'held'),
 ];
-const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-
-test('S591, PT12.3a: a configuration lists its properties, its liveness properties and each instance\'s never as <instance>.<never>', { timeout: 180_000 }, () => {
+test('S591, PT12.3a: a configuration lists its own properties in source order, then each instance\'s never as <instance>.<never>, instances in declaration order', { timeout: 180_000 }, () => {
   const r = checked('conf');
-  const got = props(configuration(r.json, 'pair'), 'configuration pair');
-  const want = [...PAIR_OWN, ...pairNevers('y'), ...pairNevers('x')];
-  // The whole list, each property once; the interleaving of the two groups is not asserted (see the readings).
-  assert.deepEqual([...got].sort(byName), [...want].sort(byName));
-  // The configuration's own properties keep their declaration order, the liveness property between the invariants.
-  assert.deepEqual(got.filter((p) => !p.name.includes('.')), PAIR_OWN);
-  // Each instance's never statements keep the machine's declaration order.
-  for (const i of ['y', 'x']) assert.deepEqual(got.filter((p) => p.name.startsWith(`${i}.`)), pairNevers(i), `instance ${i}`);
+  // Amendment 1, Order: the configuration's own properties (the liveness property between the invariants, as
+  // declared), then y's never statements (y is declared before x), then x's, each in Counter's source order.
+  assert.deepEqual(props(configuration(r.json, 'pair'), 'configuration pair'), [...PAIR_OWN, ...pairNevers('y'), ...pairNevers('x')]);
   // A configuration with no property, over a machine with none, has "properties": [].
   assert.deepEqual(props(configuration(r.json, 'bare'), 'configuration bare'), []);
   // The machines: Counter's never statements on its own graph, and Plain with none.
@@ -481,6 +546,61 @@ test('S591, PT12.3a: a configuration lists its properties, its liveness properti
     P('no-tick-from-zero', 'never', 'held'),
   ]);
   assert.deepEqual(props(machine(r.json, 'Plain'), 'machine Plain'), []);
+});
+
+test('S591, PT12.3a: a configuration left out by --config is listed as not run, as before, and its properties are not listed one by one', { timeout: 180_000 }, () => {
+  const r = checked('conf-bare');
+  // As before S591: pair is not selected, and the text says so on its own line.
+  assert.deepEqual(r.json.notSelected, ['pair'], 'pair is listed as not selected');
+  assert.ok(r.text.split('\n').includes('configuration pair: not run (not selected with --config)'), r.text);
+  // No entry of the report and no line of the text lists pair's properties.
+  const pairNames = [...PAIR_OWN, ...pairNevers('y'), ...pairNevers('x')].map((p) => p.name);
+  for (const [label, u] of unitsOf(r.json)) {
+    const names = props(u, label).map((p) => p.name);
+    for (const n of pairNames) assert.ok(!names.includes(n), `${label} does not list ${n}`);
+  }
+  assert.deepEqual(props(configuration(r.json, 'bare'), 'configuration bare'), []);
+  for (const l of r.text.split('\n').filter((x) => x.startsWith('  property  '))) {
+    assert.ok(!pairNames.includes(l.split('  ')[2]), `no property line of the unselected configuration: ${l}`);
+  }
+  assert.deepEqual(propertyLines(block(r.text, 'configuration pair: '), 'configuration pair'), []);
+  // The machines still list their own properties.
+  assert.deepEqual(props(machine(r.json, 'Counter'), 'machine Counter').map((p) => p.name), ['no-tick-when-full', 'no-tick-from-one', 'no-tick-from-zero']);
+});
+
+// ── Properties no stage checked ─────────────────────────────────────────────────────────────────────────────────────
+test('S591, PT12.3a: a compose invariant of a machine with no attached child is not-run, with the reason the machine has no attached child', { timeout: 180_000 }, () => {
+  const r = checked('lone');
+  // Before S591 the machine has no composition stage, run or not run: no stage checks no-child.
+  assert.ok(!machine(r.json, 'Ticket').stages.some((s) => s.stage === 'composition'), 'Ticket has no composition stage');
+  assert.deepEqual(props(machine(r.json, 'Ticket'), 'machine Ticket'), [
+    P('known', 'invariant', 'held'),
+    P('no-child', 'compose', 'not-run', { reason: NO_CHILD }),
+  ]);
+  assert.deepEqual(propertyLines(block(r.text, 'Ticket: '), 'Ticket'), [
+    '  property  known  invariant  held',
+    `  property  no-child  compose  not-run, ${NO_CHILD}`,
+  ]);
+  // The verdict of this program is left open (see the readings): before S591 it is CLEAN, exit 0.
+});
+
+test('S591, PT12.3a: each property of a machine refused at stage 0 is not-run, with that refusal', { timeout: 180_000 }, () => {
+  const r = checked('refused');
+  const t = machine(r.json, 'Ticket');
+  // As before S591: REFUSED, exit 2, and the later stages not run with one reason, the refusal.
+  assert.deepEqual([r.json.verdict, r.status, t.verdict], ['REFUSED', 2, 'REFUSED']);
+  const reasons = [...new Set(t.stages.filter((s) => s.status === 'not-run').map((s) => s.reason))];
+  assert.equal(reasons.length, 1, JSON.stringify(t.stages));
+  const [refusal] = reasons;
+  assert.ok(refusal, 'the refusal has a reason');
+  assert.deepEqual(props(t, 'machine Ticket'), [
+    P('known', 'invariant', 'not-run', { reason: refusal }),
+    P('closes', 'step', 'not-run', { reason: refusal }),
+  ]);
+  assert.deepEqual(propertyLines(block(r.text, 'Ticket: '), 'Ticket'), [
+    `  property  known  invariant  not-run, ${refusal}`,
+    `  property  closes  step  not-run, ${refusal}`,
+  ]);
 });
 
 test('S591, PT12.3a, PS5.2a: a machine\'s never finding that every configuration including the machine ruled out is ruled-out', { timeout: 180_000 }, () => {
@@ -496,25 +616,43 @@ const GUARD_EXPECTED = [
   P('guard.no-fee-ever', 'policy-never', 'held'),
   P('guard.no-charge', 'policy-never', 'finding', { code: 'PL6503' }),
   P('guard.fee-compensable', 'policy-never', 'vacuous'),
+  P('extra.extra-no-fee', 'policy-never', 'held'),
 ];
 const TAG_EXPECTED = [P('tag-guard.no-odd-label', 'policy-never', 'not-run', { reason: RUNTIME_ONLY })];
 
-test('S591, PT12.3a: a trust scope lists each policy never as <policy>.<never>, kind policy-never, held, finding, vacuous or not run with its reason', { skip: axionSkip, timeout: 180_000 }, () => {
+test('S591, PT12.3a: a trust scope lists each policy never as <policy>.<never>, kind policy-never, held, finding, vacuous or not run with its reason, and [] with none', { skip: axionSkip, timeout: 180_000 }, () => {
   const r = checked('policies');
-  // No obligation is listed: only the never statements, in the order of the source.
+  // No obligation is listed: only the never statements, in the order of the source, guard's before extra's.
   assert.deepEqual(props(scope(r.json, 'orders'), 'scope orders'), GUARD_EXPECTED);
   assert.deepEqual(props(scope(r.json, 'tagger'), 'scope tagger'), TAG_EXPECTED);
+  // Amendment 1: a scope with no never statement has "properties": [].
+  assert.deepEqual(props(scope(r.json, 'kiosk'), 'scope kiosk'), []);
+  assert.deepEqual(props(machine(r.json, 'Kiosk'), 'machine Kiosk'), []);
   // The machines the scopes govern declare no property.
   assert.deepEqual(props(machine(r.json, 'Order'), 'machine Order'), []);
   assert.deepEqual(props(machine(r.json, 'Tagger'), 'machine Tagger'), []);
 });
 
 // ── One outcome per property ────────────────────────────────────────────────────────────────────────────────────────
-test('S591, PT12.3a: every property has exactly one outcome, is listed once, and a finding carries the code of its first finding', { timeout: 300_000 }, () => {
-  const names = ['clean', 'broken', 'conf', 'chat', ...(axionSkip ? [] : ['policies'])];
+test('S591, PT12.3a: every property has exactly one outcome, is listed once, a finding carries the code of its first finding, and a CLEAN holds only held and ruled-out properties', { timeout: 300_000 }, () => {
+  const names = ['clean', 'broken', 'conf', 'conf-bare', 'chat', 'lone', 'refused', ...(axionSkip ? [] : ['policies'])];
+  const settled = ['held', 'ruled-out'];
   for (const n of names) {
-    for (const [label, u] of unitsOf(checked(n).json)) {
+    const json = checked(n).json;
+    for (const [file, f] of filesOf(json).map((x) => [x.file, x])) {
+      // Per file: a CLEAN file lists only held and ruled-out properties; one that lists another outcome is not CLEAN.
+      // lone is left out of this rule: its verdict is the open point named in the readings.
+      if (n === 'lone') continue;
+      const all = [...(f.machines ?? []), ...(f.configurations ?? []), ...(f.policies ?? [])].flatMap((u) => props(u, `${n}: ${file}`));
+      if (f.verdict === 'CLEAN') assert.deepEqual(all.filter((p) => !settled.includes(p.outcome)), [], `${n}: ${file} is CLEAN`);
+      if (all.some((p) => p.outcome === 'vacuous' || p.outcome === 'not-run')) assert.notEqual(f.verdict, 'CLEAN', `${n}: ${file} lists a vacuous or not-run property`);
+    }
+    for (const [label, u] of unitsOf(json)) {
       const ps = props(u, `${n}: ${label}`);
+      if (n !== 'lone') {
+        if (u.verdict === 'CLEAN') assert.deepEqual(ps.filter((p) => !settled.includes(p.outcome)), [], `${n}: ${label} is CLEAN, so each of its properties held or was ruled out`);
+        if (ps.some((p) => p.outcome === 'vacuous' || p.outcome === 'not-run')) assert.notEqual(u.verdict, 'CLEAN', `${n}: ${label} lists a vacuous or not-run property, so it is not CLEAN`);
+      }
       const seen = new Set();
       for (const p of ps) {
         const at = `${n}: ${label}: ${p.name}`;
@@ -533,9 +671,11 @@ test('S591, PT12.3a: every property has exactly one outcome, is listed once, and
         }
         const vac = (u.vacuous ?? []).some((v) => v.property === p.name);
         assert.equal(p.outcome === 'vacuous', vac, `${at}: vacuous exactly when listed under vacuous`);
+        // Amendment 1: a property listed as not run is not-run with that reason; one no stage checked is not-run too,
+        // with the reason its stage did not run, so not-run does not imply a notRun entry.
         const nr = (u.notRun ?? []).find((v) => v.property === p.name);
-        assert.equal(p.outcome === 'not-run', Boolean(nr), `${at}: not-run exactly when listed as not run`);
-        if (nr) assert.equal(p.reason, nr.reason, `${at}: with the reason it is listed with`);
+        if (nr) assert.deepEqual([p.outcome, p.reason], ['not-run', nr.reason], `${at}: listed as not run, with its reason`);
+        if (p.outcome === 'not-run') assert.ok(typeof p.reason === 'string' && p.reason.length > 0, `${at}: not-run with a reason`);
       }
     }
   }
@@ -586,12 +726,14 @@ test('S591, PT12.3a: the text prints a ruled-out never under its machine and the
 
 test('S591, PT12.3a: the text prints a scope\'s property lines under its stage line, a not-run one with its reason, and the not run: line as before', { skip: axionSkip, timeout: 180_000 }, () => {
   const r = checked('policies');
-  const orders = block(r.text, 'scope "orders" (guard): ');
+  const orders = block(r.text, 'scope "orders" (guard, extra): ');
   assert.deepEqual(propertyLines(orders, 'scope orders'), [
     '  property  guard.no-fee-ever  policy-never  held',
     '  property  guard.no-charge  policy-never  finding PL6503',
     '  property  guard.fee-compensable  policy-never  vacuous',
+    '  property  extra.extra-no-fee  policy-never  held',
   ]);
+  assert.deepEqual(propertyLines(block(r.text, 'scope "kiosk" (kiosk-rules): '), 'scope kiosk'), []);
   assert.ok(orders.includes('  vacuous: guard.fee-compensable, no proposal of the program satisfies its condition (S113, S149)'), orders.join('\n'));
   const tagger = block(r.text, 'scope "tagger" (tag-guard): ');
   assert.ok(tagger.includes(`  not run: tag-guard.no-odd-label, ${RUNTIME_ONLY}`), tagger.join('\n'));
@@ -599,7 +741,7 @@ test('S591, PT12.3a: the text prints a scope\'s property lines under its stage l
 });
 
 // ── The schema ──────────────────────────────────────────────────────────────────────────────────────────────────────
-test('S591, PT12.3a: schemas/check.output.json states properties on each machine', () => {
+test('S591, PT12.3a: schemas/check.output.json states properties on the entries of machines, configurations and policies', () => {
   // The schema is published from the command registry by scripts/publish-schemas.mjs; test/agent-registry.test.mjs
   // keeps the two equal, so this reads the published file.
   const schema = JSON.parse(readFileSync(join(ROOT, 'schemas', 'check.output.json'), 'utf8'));
@@ -610,9 +752,8 @@ test('S591, PT12.3a: schemas/check.output.json states properties on each machine
     assert.equal(f.type, 'array', `${what}[].properties is an array`);
     for (const k of ['name', 'kind', 'outcome']) assert.ok(f.items?.properties?.[k], `${what}[].properties[] states ${k}`);
   };
-  stated(file.machines, 'machines');
-  // Stated where the schema describes configurations and policies (it describes neither before S591).
-  for (const k of ['configurations', 'policies']) if (file[k]) stated(file[k], k);
+  // Amendment 1: the schema describes the entries of configurations and policies with the same field.
+  for (const k of ['machines', 'configurations', 'policies']) stated(file[k], k);
 });
 
 // ── What does not change ────────────────────────────────────────────────────────────────────────────────────────────
