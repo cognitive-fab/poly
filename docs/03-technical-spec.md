@@ -1505,6 +1505,15 @@ CLEAN  orders.Order  over items ∈ 0..3, amount ∈ {10, 20}, code ∈ {decline
 
 The line above is illustrative; the counts are not measured. A `CLEAN` without its instance is not a valid output of the toolchain.
 
+**Every property by name (S591, v1.8).** A verdict lists every property it checked, by name, beside its instance, so a `CLEAN` says what it covers. A property is listed whatever its outcome; a `CLEAN` is the case where every listed property held, was ruled out, or is stated as vacuous or not run.
+
+- **Which properties.** For each machine: each `invariant`, `step`, `reject`, `path` and `compose` property, each `never … emit` statement, and each liveness property, by the name it is declared with. For each configuration: each of its properties and liveness properties, and each `never` statement of an instance's machine checked on its global steps, named `<instance>.<never>` as its findings are. For each trust scope: each policy `never` statement, named `<policy>.<never>`.
+- **Kinds.** `invariant`, `step`, `reject`, `path`, `compose`, `never`, `liveness`, and `policy-never` for a policy's `never`.
+- **Outcomes.** `held`: the stage that checks it ran to the end and found no violation. `finding`: it has a finding, with its code (`PL3001`, `PL3002`, `PL3301` and the others of PT12.2). `vacuous`: it is listed under vacuous (PT12.3). `not-run`: it is listed as not run, with the reason. `ruled-out`: a machine's `never` finding that every configuration including the machine ruled out (PS5.2a). Every property has exactly one outcome; a property with several findings is listed once, with the code of its first.
+- **The text.** Under each machine's, configuration's and scope's stage line, after its other lines, one line per property, in the order of the source: `  property  <name>  <kind>  <outcome>`, followed by ` <code>` for a finding and `, <reason>` for one not run. The lines `not run:` and `vacuous:` are printed as before.
+- **The JSON.** Each entry of `machines`, `configurations` and `policies` in the report gains `properties`: an array, in the order of the source, of `{ "name", "kind", "outcome" }`, with `"code"` for a finding and `"reason"` for one not run. A machine or configuration with no property has `"properties": []`. The schema of `poly check`'s output (`schemas/check.output.json`) states the field.
+- **What does not change.** No verdict, exit code, diagnostic, witness or certificate changes, and the verdict line and the instance lines are printed as before. A program that checked `CLEAN` under v1.7 checks `CLEAN` under v1.8, with the property lines added.
+
 ### PT12.4 Witness export
 
 `poly witness <id> --trace` writes the witness as `{pre, action, data, post}` windows. `poly witness <id> --test` writes a host test that drives the runtime API through the witness sequence and asserts the violated predicate. The test fails on the unfixed program by construction (acceptance criterion AC3).

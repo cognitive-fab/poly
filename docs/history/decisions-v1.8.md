@@ -1,0 +1,27 @@
+# poly · Decisions: v1.8
+
+*Cognitive Fab · December 2026 · rulings for v1.8, on branch `v1.8`*
+
+## The scope of v1.8 (owner, 2026-12-05)
+
+polyness rebuilt six agent harnesses on poly v1.7 (`~/code/polyness`, branch `worktree-harness-plan`, plan in `docs/harness-plan.md`) and found gaps. The owner approved five changes for v1.8. Each breaks no existing program, and each is its own step of rule 7a: the specification amended and committed alone, then failing tests by a separate writer on the session's model given only the amendment, then the code. They are taken smallest first.
+
+| Ruling | Item | Gap in the harness plan |
+|---|---|---|
+| S591 | Property names in a report: a verdict lists every property it checked, by name, in text and in JSON. | none named; from the harness work |
+| S592 | One decision per approved call: an escalated call that a person approves is one decision with its history. | none named; from the harness work |
+| S593 | Abstention as an outcome: a model answer may be "I cannot decide", typed as such, and the gate escalates it with its reason. | G4, in part (L1's `abstain`) |
+| S594 | A stop that reaches child machines, and a journal that records each stop taking effect. | G5, in part (L5's stop) |
+| S595 | Narrowed grants at spawn, checked as a subset of the parent's, with a model-call budget that counts against the parent's. | G8 (L6) and G7 (L2) for child machines |
+
+Not in v1.8, by the owner's word: typed shell commands (G2, L3), file tools confined to a workspace (G15, L9), and the proof of "allowed only after a person's approval" (G3, L4). Nothing of them is started.
+
+**Numbers.** S591 to S595 follow S590 in sequence, as S586 to S590 did, inside the block S550 to S599 that E3's plan reserved and left unused past its own rulings.
+
+## S591 Every property by name (owner, 2026-12-05)
+
+A report says which properties it checked. Until v1.7 a `CLEAN` verdict printed its instance and its stages, and listed by name only the properties that failed, were vacuous or were not run, so a reader could not tell from a `CLEAN` which properties it covered. The rule is in PT12.3a: every verdict lists every property it checked, by name, kind and outcome, in the text and in the JSON report. It adds lines and fields and changes no verdict.
+
+## Conclusion
+
+v1.8 closes the gaps the harnesses met first, each without breaking a program written for v1.7, and leaves the three larger changes for later.
