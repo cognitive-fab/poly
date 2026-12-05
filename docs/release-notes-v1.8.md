@@ -19,6 +19,17 @@ A verdict now lists every property it checked, by name, kind and outcome, so a `
 - **Commits.** Specification `07c611ab`, amendments `b247d83f` and `8e4b883a`; the writer's tests `7000abdb`, `22f36dd2`, `2cf7c359`; code `138565b3`.
 - **Tested.** The writer's tests pass, 15 of 15. With the files the change touches (the registry and MCP schemas, the report readers, the example READMEs, the cache, the stage verdicts, the examples sweep and the language package's tests), 251 of 251 pass on the AMD box at `138565b3`.
 
+## One decision per approved call (S592, PT9.2, PT34.4)
+
+An escalated call that a person approves is one decision with its history, not three records counted twice.
+
+- **The journal.** The journal stays append-only and keeps every gate event. Every gate event of a call after its first carries `history`: the call's earlier decision events in order (escalated, approved, allowed, rechecked, denied), each `{ outcome, at }`, with the `reason` its event records for an escalation, a recheck or a denial and the approver's key id `by` for an approval. The allow of an approved re-proposal holds the whole path. A settle is no decision event. A direct allow or deny is one event with no `history`, as in v1.7.
+- **The risk report.** `poly report risks` counts decisions. A rechecked call allowed again counts once in its scope, and an allow of a call a person approved is counted under its item only, never again in its scope. A journal written before v1.8 has no `history` and is counted the same way, by grouping each call's events.
+- **What changes for a reader.** The kept risk reports count fewer allows in their scope, by the approved calls they counted twice: `airline_desk` 5 to 3, `concierge` 24 to 23, `pii` 21 to 20. Their stores are unchanged. No program changes, and no journal is rewritten.
+- **Commits.** Specification `342eb509`, amendment `b64e22f0`; the writer's tests `08222f41`, `e725d2f1`; code `8d5c77e4` and `63e1badb` (a `late` engine record carries the history too).
+- **Tested.** The writer's tests pass, 9 of 9. With the files the change touches (the risk report and its kept examples, the gate, approvals, rechecks, escalate-once, budgets, sends, revocation, session replay and lineage), 235 of 235 pass on the AMD box at `63e1badb`. `poly check` on airline-desk and pii-guard is `CLEAN`, as before: S592 changes the runtime and the report, not the checker.
+- **Readings for the owner.** Three points the text leaves open were read by the code and are listed in `docs/history/decisions-v1.8.md` (S592): none moves a kept report.
+
 ## The test runs on v1.8.0
 
 To be filled in from the release run on the AMD box.
@@ -35,4 +46,6 @@ To be written when the five items have landed.
 
 - **Property:** a rule a program states about its behaviour, checked by `poly check`: an invariant, a step, reject, path or compose property, a `never` statement, or a liveness property.
 - **Outcome:** what the check found for one property: held, a finding, vacuous, not run, or ruled out.
+- **Decision:** the gate's answer on one call, whatever path it takes: allowed or denied at once, or escalated, then approved and decided again, timed out, or still open.
+- **History:** the earlier decision events of a call, carried by each later gate event of the same call.
 - **Rule 7a:** the order of work: the specification first, then tests by someone who has read only it, then the code.

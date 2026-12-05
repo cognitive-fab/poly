@@ -28,6 +28,12 @@ An escalated call that a person approves wrote three gate events (escalated, app
 
 **Amendment 1 (2026-12-05, from the separate writer's report on 08222f41, before any code).** The first text gave `history` to the event that ends a decision of several events, and then listed only three such events; a recheck makes others. Now every gate event of a call after its first carries `history`, so the rule needs no list. `settled` is not a decision event. `at` is the event's time and `reason` its recorded reason. An allow of an approved call is never counted in its scope, whatever follows.
 
+**Readings the code took, for the owner (2026-12-05).** Three points the text leaves open were read as follows, and wait for the owner's word.
+
+- **"After its first."** The first gate event of a call carries no `history`, and an empty `history` is not written. So a call whose only earlier gate events are not decision events (a `held` proposal, a `late` engine answer) writes its first decision event with no `history`, as v1.7 did.
+- **Events that are not decisions.** A `held` event and a `late` record of the engine are gate events of a call: written after a decision event of the call, each carries the `history` of the decision events before it. A `settled` event carries none, as the amendment says. The writer's tests do not reach `held` or `late` after a decision event.
+- **A rechecked call later denied `stale-allow`.** Its allows count once in its scope, and its denial is also the runtime's refusal `stale-allow`. The other reading (a call that ends in a denial has no allow) gives one fewer allow in the desk of `test/s592-one-decision.test.mjs` (3 to 2) and in RT10 of `test/s586-report.test.mjs` (3 to 2). No kept store under `docs/examples/risk-report/` holds a recheck or a `stale-allow` denial, so either reading leaves the published reports as they are.
+
 ## Conclusion
 
 v1.8 closes the gaps the harnesses met first, each without breaking a program written for v1.7, and leaves the three larger changes for later.
