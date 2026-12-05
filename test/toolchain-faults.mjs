@@ -93,6 +93,10 @@ export const FAULT_SOURCES = {
   'budget-cap-raised': ['test/fixtures/m11/desk.poly'],
   // PS18.4a, PT10r (S454): an unrouted decision's budget in its manifest entry, which the runtime reserves on, dropped.
   'decision-budget-dropped': ['test/fixtures/decision-budget/writer.poly'],
+  // PS4.4a, PT9.2 (S593): a decision's onAbstain, which the worker dispatches when the provider abstains, written as the
+  // decision's onFailure (its action and data), so an abstention would run the failed completion. The source's two
+  // outcomes name different actions with different constants, so the read-back sees the swap.
+  'decision-abstain-as-failed': ['test/fixtures/s593/desk.poly'],
   // PS18.7 (M7.5): a workflow's budget in its descriptor, which the runtime reserves on: dropped, and the order cap raised.
   'workflow-budget-dropped': ['test/fixtures/m7/workflow-budget/desk.poly'],
   'workflow-order-cap-raised': ['test/fixtures/m7/workflow-budget/desk.poly'],
