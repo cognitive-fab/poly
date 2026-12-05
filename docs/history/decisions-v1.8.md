@@ -47,6 +47,18 @@ How the text decides what the owner's words leave open:
 - **Amendment 1 (2026-12-05, from the separate writer's report on eb1f9703, before any code).** Three corrections. The `abstained` completion is explored over its parameters' check domains, as `failed`'s is; the constants it is written with are what the runtime delivers. A decision that does not write `abstained` keeps v1.7's path exactly (the call fails and ends `exhausted`, wired to `failed`), with no new record. A real intent takes `Abstain` only at bound 1, since a decision is tried once; and a call that abstains twice is one `abstained` escalation in the risk report. An allow of a call a person approved after an abstention is not counted in its scope, by S592's rule.
 - **The name.** The Polyx advisor's `abstain` (PA, JF7) declines to advise; a decision's abstention declines to answer and goes to a person. The two are different words in the glossary of the release notes.
 
+## S594 A stop that reaches child machines (owner, 2026-12-05)
+
+Until v1.7 a parent's terminal state cancelled its attached children (PT6.4), and its detached children got nothing: a harness that stopped a session had to send `Stop` to each child itself and prove each child handled it (G5). The rule is in PS7.5a and PT6.4: a detached spawn may wire a stop, `on parent terminal -> A`; the runtime sends it to the child when the parent stops, whatever the child is doing; the checker proves that the stop stops the child from every state it can be in (`PL5106`); and the journal records, for each child, whether the stop took effect, read from the child's state after its step.
+
+How the text decides what the owner's words leave open:
+
+- **What stops a machine.** Reaching a terminal state, as for attached children; there is no new operator command.
+- **Opt-in.** A detached spawn wires a stop or does not. A detached spawn could not write `on parent terminal` before v1.8, so no program changes.
+- **"Took effect".** The record is written after the child's step and says what the step did: `stopped`, `refused`, `not-terminal` or `already-terminal`. The checker's `PL5106` makes `stopped` the only outcome of a `CLEAN` program.
+- **Every descendant.** A stopped child stops its own wired children, so the stop reaches the whole tree of wired spawns.
+- **Not in v1.8.** Cancelling an effect or a decision in flight (the second half of the harness plan's L5) is not done; its late completion is refused as a step of a terminal instance.
+
 ## Conclusion
 
 v1.8 closes the gaps the harnesses met first, each without breaking a program written for v1.7, and leaves the three larger changes for later.
