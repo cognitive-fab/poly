@@ -1,32 +1,33 @@
 // S592 (PT9.2, PT34.4): one decision per call. A call is one intent, and the gate's decision on it one decision whatever
-// its path; the journal keeps every gate verdict event, the event that ends a decision of more than one event carries
-// `history`, a decision of one event is written as in v1.7, and every count of the gate's work counts decisions, a
-// journal written before v1.8 being read by grouping each intent's events in order. Written by a separate writer from
-// the amendment (342eb509) alone, before any code (rule 7a).
+// its path; the journal keeps every gate verdict event, every gate event of a call after its first carries `history`
+// (the call's earlier decision events in order), a decision of one event is written as in v1.7, and every count of the
+// gate's work counts decisions, a journal written before v1.8 being read by grouping each intent's events in order.
+// Written by a separate writer from the amendment (342eb509) and its amendment 1 (b64e22f0) alone, before any code
+// (rule 7a).
 //
-// The store is test/fixtures/s592/desk.mjs's: one admission, one runtime, every path of PT9.2's list on its own run.
-// The journals written before v1.8 are the kept stores of docs/examples/risk-report/ and the kept store of v1.5.1
-// under test/fixtures/s586/prefix-escalate-once, each read in place and never written (the report writes nothing).
+// The store is test/fixtures/s592/desk.mjs's: one admission, one runtime, each path on its own run (a direct allow, a
+// direct deny, an allow rechecked and allowed again, an allow rechecked until it is denied stale-allow, an approved
+// allow, an approved call denied by an item, a timeout, an escalation left open). The journals written before v1.8
+// are the kept stores of docs/examples/risk-report/, read in place, and a copy of the kept store of v1.5.1 under
+// test/fixtures/s586/prefix-escalate-once; the report writes nothing to any of them.
 //
-// Left open by the amendment, and how this file reads it:
-//   - which events are "the gate's events" of a decision: the verdict events of stage `gate` with the outcomes the gate
-//     decides (escalated, approved, allowed, denied, rechecked). A `settled` event, also of stage `gate`, follows the
-//     allow and is not part of the decision's history;
-//   - a history entry's `at` is the `at` of the event it records, compared as a time so a number and an ISO string
-//     both match;
-//   - a history entry's `reason`: the amendment's example gives `refunds.large-refund-reviewed:escalate`, while the
-//     escalated event records `wrong-state:poly/<scope>::<policy>.<item>:escalate`; either is accepted, the entry
-//     must end with `<policy>.<item>:escalate`. The entries are checked for the fields the amendment names, not for
-//     the absence of others;
-//   - whether the events before the end of a decision carry `history`: not asserted, the amendment says only that
-//     the ending event does. Whether a rechecked allow carries `history`: not asserted, PT9.2's list of ending events
-//     names the approved re-proposal's allow or deny and the denial at the timeout only;
-//   - a rechecked intent that ends in a `stale-allow` denial (test/s586-report.test.mjs's stale run): its allows count
-//     once, as PT34.4's row says of a rechecked allow, and the denial is also the runtime's refusal. This file's own
-//     rechecked run ends in an allow, where both readings agree.
+// What amendment 1 states and this file asserts exactly: the decision events are the gate verdict events whose outcome
+// is escalated, approved, allowed, rechecked or denied; a `settled` event is in no history and carries none; each entry
+// is `{ outcome, at }`, `at` being its event's `at` as the ledger records it, with `reason` as its event records it for
+// an escalation, a recheck or a denial, and `by` for an approval. Entries are compared whole, as the amendment gives
+// their fields.
+//
+// Left open, and how this file reads it:
+//   - "every gate event of a call after its first carries history" is read as: the first carries none. A decision of
+//     one event carries none by the text; the first event of a longer one was written when it was the only one;
+//   - a call that is rechecked and then denied `stale-allow` (no person approved it): its allows count once in its
+//     scope, as PT34.4 says of a rechecked allow, and the denial is also the runtime's refusal. The other reading (a
+//     call that ends in a denial has no allow) gives one fewer, here and in test/s586-report.test.mjs's RT10;
+//   - the `escalate-once` denial's history (stated by amendment 1) is not asserted: the only store that reaches it is
+//     finding 34's concierge run, heavier than this file's desk.
 //
 // What the amendment keeps as v1.7 had it (a direct allow or deny is one event with no history; an open escalation has
-// no ending event; an item's deny of an approved re-proposal is its refusal) is asserted inside a test whose other
+// no later event; an item's deny of an approved re-proposal is its refusal) is asserted inside a test whose other
 // assertions fail before the code. One test passes before the code and is named `guard`: the escalate-once row, which
 // PT34.4 keeps "as before", read from a journal written before v1.8. It is a departure from "each new test fails
 // first", kept because the amendment states it.
@@ -61,26 +62,32 @@ const bare = (id) => String(id).replace(/^(risk|control):/, '');
 const itemOf = (j, risk, item) => (j.risks ?? []).find((r) => bare(r.id) === risk)?.items.find((i) => i.id === item);
 const scopes = (j) => Object.fromEntries((j.scopes ?? []).map((x) => [x.scope, x.allowed]));
 
-// The gate's decision events (see the readings above): every gate verdict but a settle.
+// The decision events of amendment 1: the gate verdicts with these outcomes. A `settled` event is not one.
 const DECIDED = new Set(['escalated', 'approved', 'allowed', 'denied', 'rechecked']);
 const decisionEvents = (db, run) => eventsOf(db, 'verdict').filter((e) => e.run === run && e.body?.stage === 'gate' && DECIDED.has(e.body.outcome));
 const show = (es) => JSON.stringify(es.map((e) => [e.body.outcome, e.body.reason ?? null, e.body.by ?? null, e.at, e.body.history ?? null]));
 
-/** The history an ending event must carry: one entry per earlier event, in order, with the fields PT9.2 names. */
-function assertHistory(ending, earlier) {
-  const h = ending.body.history;
-  assert.ok(Array.isArray(h), `the ending event carries history: ${JSON.stringify(ending.body)}`);
-  assert.equal(h.length, earlier.length, `one entry per earlier event: ${JSON.stringify(h)}`);
-  earlier.forEach((e, i) => {
-    const x = h[i];
-    assert.equal(x.outcome, e.body.outcome, `entry ${i} is the ${e.body.outcome} event: ${JSON.stringify(h)}`);
-    assert.ok(x.at != null && new Date(x.at).getTime() === new Date(e.at).getTime(), `entry ${i}'s at is its event's at (${e.at}): ${JSON.stringify(x)}`);
-    if (e.body.outcome === 'escalated' || e.body.outcome === 'denied') {
-      assert.equal(typeof x.reason, 'string', `entry ${i} carries its reason: ${JSON.stringify(x)}`);
-      assert.ok(String(e.body.reason).endsWith(x.reason), `entry ${i}'s reason is its event's (${e.body.reason}): ${JSON.stringify(x)}`);
-    }
-    if (e.body.outcome === 'approved') assert.equal(x.by, PERSON.keyId, `entry ${i} names the approver's key id: ${JSON.stringify(x)}`);
-  });
+/** A history entry as amendment 1 gives it: outcome and at, reason for an escalation, a recheck or a denial, by for an approval. */
+const entry = (e) => ({
+  outcome: e.body.outcome, at: e.at,
+  ...(['escalated', 'rechecked', 'denied'].includes(e.body.outcome) ? { reason: e.body.reason } : {}),
+  ...(e.body.outcome === 'approved' ? { by: e.body.by } : {}),
+});
+
+/**
+ * A call's path (PT9.2): its decision events have these outcomes in order and one intent; the first carries no history,
+ * and each later one carries the call's earlier decision events in order.
+ */
+function assertPath(db, run, outcomes) {
+  const es = decisionEvents(db, run);
+  assert.deepEqual(es.map((e) => e.body.outcome), outcomes, `${run}: ${show(es)}`);
+  assert.ok(es[0].body.intent, `${run}: each event carries the intent`);
+  assert.equal(new Set(es.map((e) => e.body.intent)).size, 1, `${run}: one intent: ${show(es)}`);
+  assert.ok(!Object.hasOwn(es[0].body, 'history'), `${run}: the first event carries no history: ${show(es)}`);
+  for (let i = 1; i < es.length; i++) {
+    assert.deepEqual(es[i].body.history, es.slice(0, i).map(entry), `${run}: event ${i} (${es[i].body.outcome}) carries the call's earlier decision events: ${show(es)}`);
+  }
+  return es;
 }
 
 let built;
@@ -88,7 +95,7 @@ const desk = () => (built ??= s592Scenario());
 
 // ── The journal (PT9.2) ─────────────────────────────────────────────────────────────────────────────────
 
-test('S592: an approved call is one decision: escalated, approved and allowed in order under one intent, the allow carrying the escalation and the approval as history; a direct allow and a direct deny are one event with no history, as in v1.7 (PT9.2)', { timeout: 600_000 }, async () => {
+test('S592: an approved call is one decision: escalated, approved and allowed under one intent, each event after the first carrying the earlier ones as history; a direct allow and a direct deny are one event with no history, as in v1.7; a settle is in no history and carries none (PT9.2)', { timeout: 600_000 }, async () => {
   const s = await desk();
   // A decision of one event carries no history, so its event is the one v1.7 wrote.
   for (const [run, outcome] of [[RUNS.noteDirect, 'allowed'], [RUNS.wireDirect, 'denied']]) {
@@ -96,51 +103,59 @@ test('S592: an approved call is one decision: escalated, approved and allowed in
     assert.deepEqual(es.map((e) => e.body.outcome), [outcome], `${run}: one gate event: ${show(es)}`);
     assert.ok(!Object.hasOwn(es[0].body, 'history'), `${run}: no history: ${show(es)}`);
   }
-  // The approved call: three events in order, each naming the call's intent; the allow ends it and carries history.
-  const es = decisionEvents(s.db, RUNS.approved);
-  assert.deepEqual(es.map((e) => e.body.outcome), ['escalated', 'approved', 'allowed'], show(es));
-  assert.equal(new Set(es.map((e) => e.body.intent)).size, 1, `one intent: ${show(es)}`);
-  assert.ok(es[0].body.intent, 'each event carries the intent');
+  // A settle records the effect's settle, not a decision: it carries no history (and assertPath's whole-entry
+  // comparison keeps it out of every history).
+  const settles = eventsOf(s.db, 'verdict').filter((e) => e.body?.stage === 'gate' && e.body.outcome === 'settled');
+  assert.ok(settles.some((e) => e.run === RUNS.approved), 'the approved refund settled');
+  assert.ok(settles.every((e) => !Object.hasOwn(e.body, 'history')), `no settle carries history: ${show(settles)}`);
+  // The approved call: the approval carries the escalation, the allow the escalation and the approval.
+  const es = assertPath(s.db, RUNS.approved, ['escalated', 'approved', 'allowed']);
   assert.match(String(es[0].body.reason), /s592-desk\.refund-reviewed:escalate$/, show(es));
-  assertHistory(es[2], es.slice(0, 2));
-  assert.match(es[2].body.history[0].reason, /s592-desk\.refund-reviewed:escalate$/, 'the escalation names the item that sent it');
+  assert.equal(es[2].body.history[1].by, PERSON.keyId, 'the approval names the approver\'s key id');
 });
 
 test('S592: an approved call denied on its re-proposal by an item is one decision, and the denial carries the escalation and the approval as history (PT9.2)', { timeout: 600_000 }, async () => {
   const s = await desk();
-  const es = decisionEvents(s.db, RUNS.approvedDenied);
-  assert.deepEqual(es.map((e) => e.body.outcome), ['escalated', 'approved', 'denied'], show(es));
-  assert.equal(new Set(es.map((e) => e.body.intent)).size, 1, `one intent: ${show(es)}`);
+  const es = assertPath(s.db, RUNS.approvedDenied, ['escalated', 'approved', 'denied']);
   assert.match(String(es[2].body.reason), /s592-desk\.no-refund-while-frozen$/, `denied by the item: ${show(es)}`);
-  assertHistory(es[2], es.slice(0, 2));
 });
 
-test('S592: an escalation that times out is one decision, and the denial at the timeout carries the escalation as history; an escalation still open has written no ending event (PT9.2)', { timeout: 600_000 }, async () => {
+test('S592: an escalation that times out is one decision, and the denial at the timeout carries the escalation as history; an escalation still open has written no later event (PT9.2)', { timeout: 600_000 }, async () => {
   const s = await desk();
-  const es = decisionEvents(s.db, RUNS.timedOut);
-  assert.deepEqual(es.map((e) => [e.body.outcome, e.body.reason]), [['escalated', es[0].body.reason], ['denied', 'escalation-timeout']], show(es));
-  assert.equal(new Set(es.map((e) => e.body.intent)).size, 1, `one intent: ${show(es)}`);
-  assertHistory(es[1], es.slice(0, 1));
+  const es = assertPath(s.db, RUNS.timedOut, ['escalated', 'denied']);
+  assert.equal(es[1].body.reason, 'escalation-timeout', show(es));
   const open = decisionEvents(s.db, RUNS.open);
-  assert.deepEqual(open.map((e) => e.body.outcome), ['escalated'], `still open, no ending event: ${show(open)}`);
+  assert.deepEqual(open.map((e) => e.body.outcome), ['escalated'], `still open, no later event: ${show(open)}`);
+  assert.ok(!Object.hasOwn(open[0].body, 'history'), show(open));
+});
+
+test('S592 amendment 1: a rechecked call is one decision: the recheck and the second allow carry the earlier events, and a stale-allow denial after two rechecks carries the whole path (PT9.2, S147)', { timeout: 600_000 }, async () => {
+  const s = await desk();
+  const once = assertPath(s.db, RUNS.noteRechecked, ['allowed', 'rechecked', 'allowed']);
+  assert.equal(once[1].body.reason, 'stale-allow', show(once));
+  const stale = assertPath(s.db, RUNS.noteStale, ['allowed', 'rechecked', 'allowed', 'rechecked', 'allowed', 'denied']);
+  assert.equal(stale[5].body.reason, 'stale-allow', show(stale));
 });
 
 // ── The report (PT34.4) ─────────────────────────────────────────────────────────────────────────────────
 
 test('S592: poly report risks counts each call once: an approved call under its item, escalated and approved, and not again in its scope; a rechecked allow once; a deny of an approved re-proposal as the item\'s refusal (PT34.4)', { timeout: 600_000 }, async () => {
   const s = await desk();
-  // What the journal holds: four allowed events (the direct note, the rechecked note twice, the approved refund),
-  // which a count of events would give the scope. A count of decisions gives two: the two notes.
+  // What the journal holds: seven allowed events (the direct note, the rechecked note twice, the stale note three
+  // times, the approved refund), which a count of events would give the scope. A count of decisions gives three: the
+  // three notes, each once (the stale note's by this file's reading, see the top).
   const allowedEvents = eventsOf(s.db, 'verdict').filter((e) => e.body?.stage === 'gate' && e.body.outcome === 'allowed');
-  assert.deepEqual(allowedEvents.map((e) => e.run).sort(), [RUNS.approved, RUNS.noteDirect, RUNS.noteRechecked, RUNS.noteRechecked].sort(), show(allowedEvents));
+  assert.deepEqual(allowedEvents.map((e) => e.run).sort(), [RUNS.approved, RUNS.noteDirect, RUNS.noteRechecked, RUNS.noteRechecked, RUNS.noteStale, RUNS.noteStale, RUNS.noteStale].sort(), show(allowedEvents));
   const j = reportJson({ db: s.db, build: s.build, certificates: [s.certificate], trust: { [s.trust.ledger.id]: s.trust.ledger.file, [s.trust.admission.id]: s.trust.admission.file } });
   // The item that sent four refunds to a person: two approved (one then allowed, one then denied), one timed out, one open.
   assert.deepEqual(itemOf(j, 'mit:7.3', 's592-desk.refund-reviewed')?.counts, { refused: 0, escalated: 4, approved: 2, timedOut: 1, open: 1, onUnknown: 0 }, JSON.stringify(j.risks));
   // A deny of an approved re-proposal by an item is that item's refusal.
   assert.equal(itemOf(j, 'mit:4.3', 's592-desk.no-refund-while-frozen')?.counts.refused, 1, JSON.stringify(j.risks));
   assert.equal(itemOf(j, 'mit:2.1', 's592-desk.no-wire')?.counts.refused, 1, JSON.stringify(j.risks));
-  // Allows per decision: the direct note and the rechecked note, once each; the approved refund is not counted again.
-  assert.deepEqual(scopes(j), { s592desk: 2 }, `allowed per decision, not per event: ${JSON.stringify(j.scopes)}`);
+  // The stale note's denial is the runtime's refusal, once.
+  assert.ok((j.runtime ?? []).some((x) => x.kind === 'refused' && x.reason === 'stale-allow' && x.count === 1), JSON.stringify(j.runtime));
+  // Allows per decision: the three notes once each; the approved refund is never counted in its scope.
+  assert.deepEqual(scopes(j), { s592desk: 3 }, `allowed per decision, not per event: ${JSON.stringify(j.scopes)}`);
   for (const r of j.risks) for (const i of r.items) assert.ok(!Object.hasOwn(i.counts ?? {}, 'allowed'), `no allow is counted for ${i.id}`);
 });
 

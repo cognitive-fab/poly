@@ -16,6 +16,8 @@ export const ESCALATION_TIMEOUT_MS = 600_000;
 //   noteDirect     allowed, one event;
 //   wireDirect     denied by s592-desk.no-wire, one event;
 //   noteRechecked  allowed, rechecked once (S147, the worker's isStale says so once), allowed again, then run;
+//   noteStale      allowed and rechecked twice (isStale always says so), allowed a third time, then denied
+//                  stale-allow (S147, amendment 1 of S592);
 //   approved       escalated by s592-desk.refund-reviewed, approved by PERSON, allowed on the re-proposal;
 //   timedOut       escalated, then denied escalation-timeout;
 //   open           escalated and still open at the end;
@@ -27,7 +29,7 @@ export const ESCALATION_TIMEOUT_MS = 600_000;
 // moves less than the timeout after it.
 export const RUNS = {
   till: 'till', noteDirect: 'n-direct', wireDirect: 'w-direct', noteRechecked: 'n-rechecked',
-  approved: 'r-approved', timedOut: 'r-timeout', open: 'r-open', approvedDenied: 'r-approved-denied',
+  noteStale: 'n-stale', approved: 'r-approved', timedOut: 'r-timeout', open: 'r-open', approvedDenied: 'r-approved-denied',
 };
 
 /** Admits the desk, runs RUNS through the runtime on a store file, signs every head and publishes an anchor. */
@@ -51,7 +53,7 @@ export async function s592Scenario({ name = 's592-desk' } = {}) {
     certificate: admitted.certificatePath, trust: { [key.id]: key.publicKey }, now: clock.now,
     store: { sqlite: db }, ledger: { keyId: signer.id, privateKeyPem: readFileSync(signer.file, 'utf8') },
     gate: { escalationTimeoutMs: ESCALATION_TIMEOUT_MS },
-    worker: { isStale: (row) => { if (row.instance_id === RUNS.noteRechecked && staleOnce) { staleOnce = false; return true; } return false; } },
+    worker: { isStale: (row) => { if (row.instance_id === RUNS.noteStale) return true; if (row.instance_id === RUNS.noteRechecked && staleOnce) { staleOnce = false; return true; } return false; } },
   });
   const calls = [];
   try {
@@ -65,6 +67,8 @@ export async function s592Scenario({ name = 's592-desk' } = {}) {
     await settle();
     await go('Note', RUNS.noteRechecked);
     await settle();
+    await go('Note', RUNS.noteStale);
+    await settle(12);
     await go('Refund', RUNS.approved);
     await settle(2);
     await approveAs(rt, await intentOf(RUNS.approved));
