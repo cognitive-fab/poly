@@ -202,6 +202,9 @@ export async function readBack(module: A.Module, M: RMachine, dir: string, state
         differ(`effects.manifest.json ${kind}.onSuccess`, entry.onSuccess ?? null, ok ? outcome(ok) : null);
         differ(`effects.manifest.json ${kind}.onFailure`, entry.onFailure ?? null, failed ? outcome(failed) : null);
         differ(`effects.manifest.json ${kind}.onExhausted`, entry.onExhausted ?? null, failed ? outcome(failed) : null);
+        // PT9.2 (S593): a decision that writes abstained has onAbstain, its own completion; one that does not has none.
+        const abstained = d.items.find((x): x is A.EffOutcomeItem => x.kind === 'EffOutcome' && x.outcome === 'abstained');
+        differ(`effects.manifest.json ${kind}.onAbstain`, entry.onAbstain ?? null, abstained ? outcome(abstained) : null);
         const labels = d.items.find((x) => x.kind === 'EffLabels') as { labels: string[] } | undefined;
         differ(`effects.manifest.json ${kind}.labels`, entry.labels ?? null, labels ? labels.labels : null);
         differ(`effects.manifest.json ${kind}.class`, entry.class, 'none');

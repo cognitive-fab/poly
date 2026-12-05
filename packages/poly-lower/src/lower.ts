@@ -26,7 +26,7 @@ export interface LowerOptions {
   routing?: Readonly<RoutingFiles>;
 }
 
-export type Fault = 'workflow-budget-dropped' | 'workflow-order-cap-raised' | 'channel-thread' | 'channel-drop-spawn' | 'channel-drop-ack' | 'channel-swap-rename' | 'channel-inbound-to-app' | 'foreign-enum-member' | 'content-row-on-none' | 'skip-content' | 'content-before-unhandled' | 'drop-never' | 'invert-never-while' | 'drop-never-filter' | 'never-post-state' | 'drop-frame' | 'swap-reason' | 'off-by-one' | 'invert-require' | 'skip-guard' | 'skip-terminal' | 'drop-property' | 'drop-auto-invariant' | 'drop-effect' | 'reorder-effects' | 'unnamed-reject' | 'poison-step' | 'manifest-data' | 'drop-terminal-state' | 'contract-domain' | 'contract-init' | 'path-invariant' | 'compose-invariant' | 'liveness-goal' | 'outcome-entry' | 'widen-target' | 'exact-widened' | 'skip-claims' | 'widen-sandbox' | 'drop-timer-target' | 'workflow-tool' | 'workflow-key' | 'credential-scope-added' | 'credential-holder-dropped' | 'credential-base-widened' | 'types-widen-param' | 'source-unowned' | 'source-key-dropped' | 'flow-class-lowered' | 'flow-recipient-dropped' | 'envelope-dropped' | 'one-dropped' | 'source-credential-dropped' | 'route-threshold-changed' | 'route-tier-dropped' | 'route-price-stale' | 'budget-cap-raised' | 'decision-budget-dropped' | 'range-cut-dropped' | 'idempotency-dropped' | 'idempotency-window-widened' | 'idempotency-invented';
+export type Fault = 'workflow-budget-dropped' | 'workflow-order-cap-raised' | 'channel-thread' | 'channel-drop-spawn' | 'channel-drop-ack' | 'channel-swap-rename' | 'channel-inbound-to-app' | 'foreign-enum-member' | 'content-row-on-none' | 'skip-content' | 'content-before-unhandled' | 'drop-never' | 'invert-never-while' | 'drop-never-filter' | 'never-post-state' | 'drop-frame' | 'swap-reason' | 'off-by-one' | 'invert-require' | 'skip-guard' | 'skip-terminal' | 'drop-property' | 'drop-auto-invariant' | 'drop-effect' | 'reorder-effects' | 'unnamed-reject' | 'poison-step' | 'manifest-data' | 'drop-terminal-state' | 'contract-domain' | 'contract-init' | 'path-invariant' | 'compose-invariant' | 'liveness-goal' | 'outcome-entry' | 'widen-target' | 'exact-widened' | 'skip-claims' | 'widen-sandbox' | 'drop-timer-target' | 'workflow-tool' | 'workflow-key' | 'credential-scope-added' | 'credential-holder-dropped' | 'credential-base-widened' | 'types-widen-param' | 'source-unowned' | 'source-key-dropped' | 'flow-class-lowered' | 'flow-recipient-dropped' | 'envelope-dropped' | 'one-dropped' | 'source-credential-dropped' | 'route-threshold-changed' | 'route-tier-dropped' | 'route-price-stale' | 'budget-cap-raised' | 'decision-budget-dropped' | 'decision-abstain-as-failed' | 'range-cut-dropped' | 'idempotency-dropped' | 'idempotency-window-widened' | 'idempotency-invented';
 
 export interface Lowered {
   machine: string;
@@ -574,9 +574,13 @@ function manifestOf(facts: MachineFacts, env: TypeEnv, cx: Cx & { fault?: Fault 
     entry.retry = { maxAttempts: 1, timeoutMs: timeout };
     for (const it of d.items) {
       if (it.kind !== 'EffOutcome') continue;
+      // S593, PT9.2: an abstention's completion is onAbstain, beside onFailure. The broken lowering
+      // decision-abstain-as-failed writes it as the failed completion, which poly-ref's read-back catches.
+      if (it.outcome === 'abstained') { if (cx.fault !== 'decision-abstain-as-failed') entry.onAbstain = outcomeEntry(it, cx); continue; }
       entry[it.outcome === 'ok' ? 'onSuccess' : 'onFailure'] = outcomeEntry(it, cx);
       if (it.outcome === 'failed') entry.onExhausted = outcomeEntry(it, cx);
     }
+    if (cx.fault === 'decision-abstain-as-failed' && d.items.some((i) => i.kind === 'EffOutcome' && i.outcome === 'abstained')) entry.onAbstain = entry.onFailure;
     entry.class = 'none';
     const provider = d.items.find((i) => i.kind === 'DecProvider') as { value: string } | undefined;
     const band = d.items.find((i) => i.kind === 'DecBand') as { lo: number; hi: number } | undefined;

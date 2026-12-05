@@ -215,6 +215,7 @@ export async function riskReport(input: RiskReportInput): Promise<Record<string,
     const open = new Map<string, { item: string | null }>();
     const sentByItem = new Map<string, string>();
     const allowedIntents = new Set<string>();
+    const abstainedIntents = new Set<string>();
     const kinds = new Map<string, string>();
     // PT34.4, S592: a scope counts allows per decision. An allow of a call a person approved is the item's, never its
     // scope's, whatever follows it; a rechecked call allowed again counts once.
@@ -257,6 +258,9 @@ export async function riskReport(input: RiskReportInput): Promise<Record<string,
             sentByItem.set(intent, named.item);
             break;
           }
+          // S593 (amendment 1): a call that abstains twice, approved in between, is one abstained escalation.
+          if (b.reason === 'abstained' && abstainedIntents.has(intent)) { open.set(intent, { item: null }); break; }
+          if (b.reason === 'abstained') abstainedIntents.add(intent);
           bump('escalated', String(b.reason ?? 'escalated'));
           open.set(intent, { item: null });
           break;

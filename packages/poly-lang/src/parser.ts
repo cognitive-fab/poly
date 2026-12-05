@@ -1308,8 +1308,8 @@ class Parser {
     return this.node<A.EffectDecl>(start, { kind: 'EffectDecl', name, params, items }, true);
   }
 
-  /** `ok -> A(args)`, `ok(r) -> A(p: r.x)` (PD1.2g, S79), `failed -> …`, `exhausted -> …`. */
-  private outcome(start: Token, w: 'ok' | 'failed' | 'exhausted'): A.EffOutcomeItem {
+  /** `ok -> A(args)`, `ok(r) -> A(p: r.x)` (PD1.2g, S79), `failed -> …`, `exhausted -> …`, a decision's `abstained -> …` (S593). */
+  private outcome(start: Token, w: 'ok' | 'failed' | 'exhausted' | 'abstained'): A.EffOutcomeItem {
     let bind: string | undefined;
     if (w === 'ok' && this.atPunct('(')) { this.next(); bind = this.ident('the name of the result'); this.expect(')'); }
     this.expect('->');
@@ -1369,8 +1369,8 @@ class Parser {
           if (this.at('budget')) { this.next(); budget = this.ident('a budget name'); }
         } else budget = this.ident('a budget name');
         items.push(this.effItem(is, { kind: 'DecBudget', budget, prices, maxInputTokens, maxTokens }) as unknown as A.DecisionItem);
-      } else if (w === 'ok' || w === 'failed' || w === 'exhausted') items.push(this.outcome(is, w));
-      else this.fail('expected provider, route, prices, labels, timeout, band, cites, ok or failed', is);
+      } else if (w === 'ok' || w === 'failed' || w === 'exhausted' || w === 'abstained') items.push(this.outcome(is, w));
+      else this.fail('expected provider, route, prices, labels, timeout, band, cites, ok, failed or abstained', is);
     }
     this.next();
     return this.node<A.Decision>(start, { kind: 'Decision', name, params, result, items }, true);

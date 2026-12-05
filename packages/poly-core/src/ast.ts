@@ -546,7 +546,7 @@ export type TargetValue = string | { exact: string };
 export type EffTargets = NodeBase & { kind: 'EffTargets'; targets: { key: string; values: TargetValue[] }[] };
 
 /** `ok -> A(args)`, or `ok(r) -> A(p: r.x)`, which binds the handler's result (PD1.2b, PD1.2g, S79). */
-export type EffOutcomeItem = NodeBase & { kind: 'EffOutcome'; outcome: 'ok' | 'failed' | 'exhausted'; action: string; args: NamedArg[]; bind?: string };
+export type EffOutcomeItem = NodeBase & { kind: 'EffOutcome'; outcome: 'ok' | 'failed' | 'exhausted' | 'abstained'; action: string; args: NamedArg[]; bind?: string };
 
 // ── Statements (PS2.2) ─────────────────────────────────────────────────────
 

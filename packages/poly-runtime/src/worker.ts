@@ -12,6 +12,7 @@ import { digest } from '@cognitive-fab/polyflow-kernel/digest';
 import type { OutboxRow, Runtime } from '@cognitive-fab/polygraph/polyrun/src/index.mjs';
 import { InputOutsideType, DecisionWithoutRecord, type LedgerStore } from './ledger-store.js';
 import { machineOfBound } from './model.js';
+import { isAbstention } from './provider.js';
 
 export interface Proposal {
   kind: 'effect';
@@ -89,7 +90,7 @@ export interface WorkerOptions {
   /** Built-in handlers by kind, which run without a host handler (the outcome of an adjudication, PD2.4). */
   builtins?: Record<string, EffectHandler>;
   /** Called with a completion's action id and the handler's result just before the completion is dispatched. */
-  beforeCompletion?: (row: OutboxRow, decl: any, result: unknown) => void;
+  beforeCompletion?: (row: OutboxRow, decl: any, result: unknown, suffix?: string) => void;
   afterCompletion?: (row: OutboxRow) => void;
   drift?: WorkerDrift;
   /** PT33.5, for the seeded faults only: the worker does not create an unguarded irreversible intent with bound 1 (unkeyed-retry-unclamped). */
@@ -136,6 +137,8 @@ export interface WorkerOptions {
   reserve?: (row: OutboxRow, plan: import('./routing.js').ReservationPlan[]) => Promise<boolean>;
   /** PS18.4: in the transaction of an intent's terminal transition: its reservations settled (SettleOk) or released. */
   onTerminal?: (row: OutboxRow, action: string) => Promise<void> | void;
+  /** S593, PT9.2: an abstention escalated: the call's decision event and its budget's settle, in the escalation's transaction. */
+  onAbstained?: (row: OutboxRow) => Promise<void> | void;
   /** PS18.2: a routed decision's intent, started, starts its route instead of a provider; true when it did. */
   issueRoute?: (row: OutboxRow, decl: any) => Promise<boolean>;
   /** PS18.2: after each pass, the routes that ended complete their decisions' intents (and after a crash, at the next). */
@@ -446,7 +449,9 @@ export class EffectWorker {
             const won = await this.store.txn(async () => {
               const t = await this.attempt(row, 'EscalationTimeout');
               if (!t.accepted) return false;
-              await this.dispatchCompletion(row, decl.onFailure, ':failed', mapCompletion(decl.onFailure ?? {}, { error: { message: 'escalation-timeout', reason: 'escalation-timeout' } }, { reason: 'escalation-timeout' }));
+              // S593, PT9.2: the timeout of an abstention's escalation delivers the decision's abstained completion.
+              if (decl.onAbstain && this.lastEscalation(row) === 'abstained') await this.dispatchCompletion(row, decl.onAbstain, ':abstained', mapCompletion(decl.onAbstain, {}, {}));
+              else await this.dispatchCompletion(row, decl.onFailure, ':failed', mapCompletion(decl.onFailure ?? {}, { error: { message: 'escalation-timeout', reason: 'escalation-timeout' } }, { reason: 'escalation-timeout' }));
               this.verdict(row, { outcome: 'denied', reason: 'escalation-timeout' });
               await this.store.markEffectDead(row.intent_id, row.attempts, 'denied: escalation-timeout');
               // Review B3 (M11): a call rechecked while holding its reservation can be escalated; its timeout
@@ -585,6 +590,25 @@ export class EffectWorker {
             else await this.failed(row, decl, n, message, now, (e as { permanent?: boolean })?.permanent ? 'permanent' : 'failed', m);
             return;
           }
+          // S593, PT9.7 rule 6: a decision's provider abstained. Abstain goes to a person while the intent may go back to
+          // the gate; at the bound it settles, and the abstained completion is delivered with the call's decision event.
+          if (decl.onAbstain && isAbstention(result)) {
+            const n = (await this.intentState(row))!.intent_attempt!;
+            const abstention = result.$abstained;
+            const escalated = await this.store.txn(async () => {
+              this.checkFence(row);
+              await this.transition(row, 'Abstain');
+              this.observed(row, n, 'abstained');
+              if ((await this.intentState(row))?.intent !== 'Escalated') return false;
+              await this.opts.onAbstained?.(row);
+              this.verdict(row, { outcome: 'escalated', reason: 'abstained', abstention });
+              this.store.db.prepare(`UPDATE pr_outbox SET status = 'pending', claimed_until = NULL, next_attempt_at = ? WHERE intent_id = ?`).run(now + this.escalationTimeoutMs, row.intent_id);
+              return true;
+            });
+            if (escalated) return;
+            await this.settle(row, decl, n, result, now, m, { hook: decl.onAbstain, suffix: ':abstained', data: mapCompletion(decl.onAbstain, {}, {}) });
+            return;
+          }
           await this.store.txn(async () => { await this.transition(row, 'HandlerOk'); this.observed(row, (await this.intentState(row))!.intent_attempt!, 'ok'); });
           continue;
         case 'Running':
@@ -617,7 +641,7 @@ export class EffectWorker {
   }
 
   /** PT9.4: the gate's settle of a handler's result, then SettleOk with the success completion; true when it settled. */
-  private async settle(row: OutboxRow, decl: any, n: number, result: unknown, now: number, m: number): Promise<boolean> {
+  private async settle(row: OutboxRow, decl: any, n: number, result: unknown, now: number, m: number, completion?: { hook: any; suffix: string; data: Record<string, unknown> }): Promise<boolean> {
     let s: 'ok' | 'failed';
     try {
       const r = await this.gate.settle({ ok: true, output: digest(result ?? null) }, (await this.proposalOf(row, decl)).proposal);
@@ -629,15 +653,15 @@ export class EffectWorker {
       }
     } catch { s = 'failed'; }
     if (s !== 'ok') { await this.settleFailed(row, decl, n, 'the gate refused the settle', now, m); return false; }
-    this.opts.beforeCompletion?.(row, decl, result);
+    this.opts.beforeCompletion?.(row, decl, result, completion?.suffix ?? ':done');
     try {
-      await this.finish(row, 'SettleOk', { hook: decl.onSuccess, suffix: ':done', data: mapCompletion(decl.onSuccess ?? {}, { result }, result && typeof result === 'object' ? result as Record<string, unknown> : {}) }, () => this.store.markEffectDone(row.intent_id).then(() => undefined));
+      await this.finish(row, 'SettleOk', completion ?? { hook: decl.onSuccess, suffix: ':done', data: mapCompletion(decl.onSuccess ?? {}, { result }, result && typeof result === 'object' ? result as Record<string, unknown> : {}) }, () => this.store.markEffectDone(row.intent_id).then(() => undefined));
     } catch (e) {
       if (!(e instanceof InputOutsideType) && !(e instanceof DecisionWithoutRecord)) throw e;
       // S140, review B2: a completion that cannot be a step (outside its type, or a decision with no record) takes
       // none; the settle failed, and the intent retries or dies.
       const rule = e instanceof InputOutsideType ? 'S140' : 'K10';
-      await this.store.insertAudit({ at: now, instanceId: row.instance_id, action: decl.onSuccess.action, actionId: `${row.intent_id}:done`, rule, reason: e.message });
+      await this.store.insertAudit({ at: now, instanceId: row.instance_id, action: (completion?.hook ?? decl.onSuccess).action, actionId: `${row.intent_id}${completion?.suffix ?? ':done'}`, rule, reason: e.message });
       await this.settleFailed(row, decl, n, rule === 'S140' ? 'the completion is outside its type (S140)' : 'the decision has no record (K10)', now, m);
       return false;
     } finally { this.opts.afterCompletion?.(row); }
@@ -810,7 +834,7 @@ export class EffectWorker {
   }
 
   /** S138: each handler outcome, observed on the emitting run in the transaction of the transition it leads to. */
-  private observed(row: OutboxRow, attempt: number, outcome: 'ok' | 'failed' | 'permanent' | 'lost' | 'lapsed'): void {
+  private observed(row: OutboxRow, attempt: number, outcome: 'ok' | 'failed' | 'permanent' | 'lost' | 'lapsed' | 'abstained'): void {
     this.store.appendEvent(row.instance_id, 'observation', { stage: 'handler', intent: row.intent_id, attempt, outcome }, this.now);
   }
 

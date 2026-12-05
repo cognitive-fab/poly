@@ -317,7 +317,7 @@ export class LedgerStore extends Store {
     if (this.decisionCompletions) {
       const machine = this.db.prepare('SELECT machine_id FROM pr_instance WHERE instance_id = ?').get(row.instanceId)?.machine_id as string | undefined;
       if (machine && this.decisionCompletions(machine).has(row.action)) {
-        const m = /^(.+):(done|failed|exhausted)$/.exec(row.actionId);
+        const m = /^(.+):(done|failed|exhausted|abstained)$/.exec(row.actionId);
         const intent = m ? this.db.prepare('SELECT kind FROM pr_outbox WHERE intent_id = ? AND instance_id = ?').get(m[1], row.instanceId) : null;
         // PS17.4: and a retrieval's, which only the runtime runs; an envelope retrieval's too (PS17.2, S459).
         const byWorker = typeof intent?.kind === 'string' && (intent.kind.startsWith('decision.') || /^source\.[^.]+\.(retrieve|envelope)$/.test(intent.kind));

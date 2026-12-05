@@ -301,10 +301,17 @@ export class PolyRuntime {
         return id ? this.markContent(id, action, data) as Record<string, unknown> : data;
       },
       // PD2.2, K10: the decision event is written with the completion step, in its transaction.
-      beforeCompletion: (row, decl) => {
+      beforeCompletion: (row, decl, _result, suffix = ':done') => {
         // PS18.6: a tier's call writes its own decision event, with its usage and cost, on the route's instance.
         const record = decl?.decision || this.#routing.tierOf(row) ? this.records.get(row.intent_id) : undefined;
-        if (record) this.store.pending.set(`${row.instance_id}\u0000${row.intent_id}:done`, { before: [{ kind: 'decision', body: record }] });
+        if (record) this.store.pending.set(`${row.instance_id}\u0000${row.intent_id}${suffix}`, { before: [{ kind: 'decision', body: record }] });
+      },
+      // S593, PT9.2: an abstention escalated: the call's decision event, then its budget settled, in the escalation's transaction.
+      onAbstained: async (row) => {
+        const record = this.records.get(row.intent_id);
+        if (record) this.store.appendEvent(row.instance_id, 'decision', record, this.now());
+        this.records.delete(row.intent_id);
+        await this.#routing.abstained(row);
       },
       capabilities: (row, decl) => capabilitiesFor(decl ?? {}, opts.transports ?? {}, async (reason, rule = 'PL6406') => {
         await this.store.insertAudit({ at: this.now(), instanceId: row.instance_id, action: row.kind, actionId: row.intent_id, rule, reason });
@@ -314,7 +321,7 @@ export class PolyRuntime {
       // PS23.10: the seeded fault lifts the safe-methods limit of class none, and nothing else.
       this.#faults.includes('none-class-writes-allowed')),
       onAllowed: (row, proposal) => { for (const f of this.intentSubscribers.get(row.kind) ?? []) f({ intent: row.intent_id, kind: row.kind, instance: row.instance_id, seq: row.seq, payload: row.payload, proposal }); },
-      afterCompletion: (row) => { this.store.pending.delete(`${row.instance_id}\u0000${row.intent_id}:done`); this.records.delete(row.intent_id); },
+      afterCompletion: (row) => { for (const s of [':done', ':abstained']) this.store.pending.delete(`${row.instance_id}\u0000${row.intent_id}${s}`); this.records.delete(row.intent_id); },
       // PT25.1, S185: a send of channel.<c>.send is proposed with its channel: the name, the kind, the recipient as a
       // keyed digest (never the address itself, G10), its class (external in M8, S181), and the message kind it carries.
       outsideMandate: (row) => this.outsideMandate(row.instance_id, row.seq, row.kind, (row.payload ?? {}) as Record<string, unknown>),
@@ -1738,7 +1745,7 @@ export class PolyRuntime {
     const out = new Set<string>();
     for (const e of Object.values(m?.manifest?.effects ?? {})) {
       if (!e.decision && !e.retrieve) continue;
-      for (const h of ['onSuccess', 'onFailure', 'onExhausted']) if (e[h]?.action) out.add(e[h].action);
+      for (const h of ['onSuccess', 'onFailure', 'onExhausted', 'onAbstain']) if (e[h]?.action) out.add(e[h].action);
     }
     return out;
   }
@@ -1774,7 +1781,7 @@ export class PolyRuntime {
       scope: (instance: string) => { const id = this.store.db.prepare('SELECT machine_id FROM pr_instance WHERE instance_id = ?').get(instance)?.machine_id as string | undefined ?? ''; return id.slice(0, id.lastIndexOf('.')); },
       keep: (intent: string, record: DecisionRecord & Record<string, unknown>) => this.#routing.keep(intent, record),
     } : null;
-    this.#handlers.set(kind, decisionHandler(decision, entry.decision?.provider ?? null, config, this.records, { content: entry.decision?.result === 'content', cites: entry.decision?.cites ?? null, mem }, budget, entry.decision?.result && typeof entry.decision.result === 'object' && !Array.isArray(entry.decision.result) ? Object.keys(entry.decision.result) : null));
+    this.#handlers.set(kind, decisionHandler(decision, entry.decision?.provider ?? null, config, this.records, { content: entry.decision?.result === 'content', cites: entry.decision?.cites ?? null, mem, abstains: !!entry.onAbstain?.action, keep: (body: string) => this.store.keep(body) }, budget, entry.decision?.result && typeof entry.decision.result === 'object' && !Array.isArray(entry.decision.result) ? Object.keys(entry.decision.result) : null));
   }
 
   /**

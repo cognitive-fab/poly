@@ -1729,6 +1729,9 @@ class Checker {
         this.completion(it, handlers, it.outcome === 'ok' ? (path) => (cites && path.length === 1 && path[0] === 'cites' ? { k: 'items' } : this.replyType(result, path)) : null);
       }
     }
+    // S593, PT10r: a tier's abstention would need the route's machine to say whether the next tier is tried; v1.8 leaves it open.
+    const abstained = d.items.find((x) => x.kind === 'EffOutcome' && x.outcome === 'abstained');
+    if (abstained && seen.has('DecRoute')) this.err('PL6205', abstained, `decision ${d.name} names a route, and a routed decision does not write abstained in v1.8 (PT10r, S593)`);
     if (tri && !seen.has('DecBand')) this.err('PL1201', d, `decision ${d.name} returns Tri, so it declares its band: band lo..hi (PD1.2d)`);
     if (!labelled) this.err('PL6301', d, `decision ${d.name} has no labels (PT6.2)`);
     // PD1.2c: a machine waiting on a dead provider can wait forever.

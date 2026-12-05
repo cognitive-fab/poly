@@ -1,6 +1,6 @@
 {
   "lang": "javascript",
-  "machineVersion": "sha256:618eb8f5df9e003a9890b2d966eddc182c5fc7c0c0c54b623fde44a4b5206a7a",
+  "machineVersion": "sha256:11cfa533680afd961fb1aee5273eb18ffe48f7666de56d1c1f75fa5f04ac6986",
   "stateKeys": [
     {
       "name": "intent",
@@ -76,6 +76,9 @@
       "dataFields": {}
     },
     "WindowLapsed": {
+      "dataFields": {}
+    },
+    "Abstain": {
       "dataFields": {}
     }
   },

@@ -128,6 +128,8 @@ export declare function timeout(duration: string): DecisionItem;
 export declare function band(lo: number, hi: number): DecisionItem;
 /** PS17.6: `cites x`, an Items parameter the answer's citations are a subset of. */
 export declare function cites(param: string): DecisionItem;
+/** S593, PT9.2: `abstained -> A(args)`, the completion of a provider's abstention; a decision's item only. */
+export declare function abstained(action: string, args: Args | ((scope: Scope) => Args)): DecisionItem;
 export declare function decide(decision: string, args: Args): Stmt;
 /** `adjudicate d as Correct | Wrong` (PD2.4, S129). */
 export declare function adjudicate(decision: string, outcome: 'Correct' | 'Wrong'): Stmt;

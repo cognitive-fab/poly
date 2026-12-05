@@ -529,7 +529,7 @@ class Reader {
   }
 
   private decisionItem(node: ts.Expression): A.DecisionItem {
-    const c = this.call(node, 'provider', 'route', 'budget', 'labels', 'timeout', 'band', 'cites', 'ok', 'okWith', 'failed', 'exhausted');
+    const c = this.call(node, 'provider', 'route', 'budget', 'labels', 'timeout', 'band', 'cites', 'ok', 'okWith', 'failed', 'exhausted', 'abstained');
     const mk = (fields: Record<string, unknown>) => ({ id: '', ...fields, span: this.span(c.node) }) as unknown as A.DecisionItem;
     if (c.name === 'provider') return mk({ kind: 'DecProvider', value: this.str(this.argsOf(c, 1, 1)[0]) });
     if (c.name === 'timeout') return mk({ kind: 'DecTimeout', value: this.str(this.argsOf(c, 1, 1)[0]) });
@@ -546,6 +546,12 @@ class Reader {
     if (c.name === 'band') { const [lo, hi] = this.argsOf(c, 2, 2); return mk({ kind: 'DecBand', lo: this.decimal(lo), hi: this.decimal(hi) }); }
     // PS17.6: cites(param).
     if (c.name === 'cites') return mk({ kind: 'DecCites', param: this.str(this.argsOf(c, 1, 1)[0]) });
+    // S593, PT9.2: abstained('A', args) is a decision's `abstained -> A(args)`, read here since an effect has no such item.
+    if (c.name === 'abstained') {
+      const [action, args] = this.argsOf(c, 2, 2);
+      const read = ts.isArrowFunction(this.unparen(args)) ? this.arrow(args, (b) => this.args(b)) : this.args(args);
+      return mk({ kind: 'EffOutcome', outcome: 'abstained', action: this.str(action), args: read });
+    }
     return this.effItem(node) as A.DecisionItem;
   }
 

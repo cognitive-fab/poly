@@ -22,7 +22,16 @@ export interface ProviderAnswer {
   cites?: string[];
   /** PS18.3, K15: a tier's provider reports the tokens it used, by class; the cost is computed from them. */
   usage?: Record<string, number>;
+  /**
+   * S593, PT9.2: the provider cannot decide. Read only for a decision that writes `abstained`; any other decision reads
+   * the answer as v1.7 does, so an abstention is an answer outside its type there.
+   */
+  abstain?: { reason: string };
 }
+
+/** S593: the result a decision's handler gives for an abstention, which the worker reads in place of a completion. */
+export interface Abstention { $abstained: string }
+export const isAbstention = (r: unknown): r is Abstention => !!r && typeof r === 'object' && typeof (r as { $abstained?: unknown }).$abstained === 'string';
 
 /**
  * PF13.3, PS17.2: what a decision reads, given to the provider and never recorded: each Content's body, and each Items'
@@ -50,7 +59,7 @@ export interface DecisionMemory {
  * question's payload), or fails, as a provider with no answer does. An entry with `fail` fails with that message.
  * `asked` lists the questions, for a test to read.
  */
-export interface Recorded { match?: Partial<ProviderQuestion>; answer?: unknown; distribution?: [unknown, number][]; usage?: Record<string, number>; reported?: string | null; fail?: string }
+export interface Recorded { match?: Partial<ProviderQuestion>; answer?: unknown; distribution?: [unknown, number][]; usage?: Record<string, number>; reported?: string | null; fail?: string; abstain?: string }
 export function recordedProvider(calls: Recorded[]): Provider & { asked: ProviderQuestion[] } {
   const asked: ProviderQuestion[] = [];
   const same = (a: unknown, b: unknown) => digest(a ?? null) === digest(b ?? null);
@@ -59,7 +68,9 @@ export function recordedProvider(calls: Recorded[]): Provider & { asked: Provide
     const hit = calls.find((c) => Object.entries(c.match ?? {}).every(([k, v]) => same((q as unknown as Record<string, unknown>)[k], v)));
     if (!hit) throw new Error(`no recorded answer for this question (${q.decision}${q.tier ? `, tier ${q.tier}` : ''})`);
     if (hit.fail) throw new Error(hit.fail);
-    return { answer: hit.answer, distribution: hit.distribution ?? [[hit.answer, 1]], usage: hit.usage ?? {}, reported: hit.reported ?? null, latencyMs: 0 };
+    // S593: an `abstain` entry answers an abstention, beside the answer v1.7 would read (none), so a decision that does not
+    // write abstained sees what it saw before.
+    return { answer: hit.answer, distribution: hit.distribution ?? [[hit.answer, 1]], usage: hit.usage ?? {}, reported: hit.reported ?? null, latencyMs: 0, ...(typeof hit.abstain === 'string' ? { abstain: { reason: hit.abstain } } : {}) };
   }) as Provider & { asked: ProviderQuestion[] };
   fn.asked = asked;
   return fn;
@@ -174,7 +185,7 @@ export interface DecisionBudgetHost {
 }
 
 /** The adapter: the effect handler for `decision.<d>`, recording the full record for the ledger by intent id. */
-export function decisionHandler(decision: string, providerKind: string | null, config: ProviderConfig, records: Map<string, DecisionRecord>, memory?: { content: boolean; cites: string | null; mem: DecisionMemory }, budget?: DecisionBudgetHost | null, fields?: string[] | null) {
+export function decisionHandler(decision: string, providerKind: string | null, config: ProviderConfig, records: Map<string, DecisionRecord>, memory?: { content: boolean; cites: string | null; mem: DecisionMemory; abstains?: boolean; keep?: (body: string) => string }, budget?: DecisionBudgetHost | null, fields?: string[] | null) {
   return async (payload: unknown, _caps: unknown, ctx: { idempotencyKey: string; instanceId?: string }) => {
     // PS18.4a, K15: a decision under a budget gives its provider both token limits with the question, as a tier does.
     const question = { decision, payload, intent: ctx.idempotencyKey, ...(budget ? { limits: { maxInputTokens: budget.maxInputTokens, maxTokens: budget.maxTokens } } : {}) };
@@ -182,6 +193,30 @@ export function decisionHandler(decision: string, providerKind: string | null, c
     // PS17.2: a decision of a program with memory reads its materials; the question recorded holds digests only (S310).
     const m = memory ? await memory.mem.materials((payload ?? {}) as Record<string, unknown>) : null;
     const raw = await config.provider(question, m ? { bodies: m.bodies, items: m.items } : undefined);
+    // S593, PT9.2: an abstention of a decision that writes `abstained`. The reason is the model's text: kept by its digest,
+    // never in the journal (S310). The record has no answer of any kind, and is charged and kept as an answered call's.
+    if (memory?.abstains && raw && typeof raw.abstain?.reason === 'string' && memory.keep) {
+      const abstention = memory.keep(raw.abstain.reason);
+      const map = config.calibration;
+      const record: DecisionRecord = {
+        decision, intent: ctx.idempotencyKey, provider: providerKind,
+        model: { id: config.model, reported: raw.reported ?? null },
+        calibration: map ? { version: map.version, fittedFor: map.fittedFor, digest: map.digest } : { uncalibrated: true },
+        question, inputs: [digest(payload ?? null)], abstained: true, abstention,
+        latencyMs: raw.latencyMs ?? Date.now() - t0, cost: raw.cost ?? null,
+      } as unknown as DecisionRecord;
+      if (budget) {
+        const { usage, cost, unpriced, violation } = chargeOf(raw.usage, budget.prices, budget.reservation);
+        const instance = ctx.instanceId ?? '';
+        Object.assign(record, {
+          cost: { units: cost, unit: `micro-${budget.prices.currency}` }, usage, ...(violation ? { usageViolation: violation } : {}), ...(unpriced.length ? { unpriced } : {}),
+          reservation: budget.reservation, prices: budget.prices.digest, run: instance, scope: budget.scope(instance),
+        });
+        await budget.keep(ctx.idempotencyKey, record as DecisionRecord & Record<string, unknown>);
+      }
+      records.set(ctx.idempotencyKey, record);
+      return { $abstained: abstention } satisfies Abstention;
+    }
     // PS17.2: an answer that is a body is kept in the content store with the decision's taint, and the decision gives
     // its Content; the record and the distribution hold digests, never the body (S310).
     const a = memory?.content ? await (async () => { if (typeof raw.answer !== 'string') throw Object.assign(new Error(`decision ${decision} answers a Content, and the provider gave no text`), { permanent: true }); const d = await memory.mem.answer(raw.answer, m!.taint); return { ...raw, answer: d, distribution: raw.distribution.map(([x, p]): [unknown, number] => [x === raw.answer ? d : digest(x ?? null), p]) }; })() : raw;
