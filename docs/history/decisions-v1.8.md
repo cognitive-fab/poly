@@ -26,6 +26,8 @@ A report says which properties it checked. Until v1.7 a `CLEAN` verdict printed 
 
 An escalated call that a person approves wrote three gate events (escalated, approved, then the re-proposal's allow), and the risk report counted it twice: under its item as escalated and approved, and again as an allow in its scope. The rule is in PT9.2: a call is one decision with its history. The journal stays append-only and keeps every event; the event that ends a decision of several events carries its `history`, and every count of the gate's work (PT34.4) counts decisions. A journal written before v1.8 is read by grouping each intent's events, so no journal is rewritten and no program changes. The kept risk reports change where they counted an approved call twice.
 
+**Amendment 1 (2026-12-05, from the separate writer's report on 08222f41, before any code).** The first text gave `history` to the event that ends a decision of several events, and then listed only three such events; a recheck makes others. Now every gate event of a call after its first carries `history`, so the rule needs no list. `settled` is not a decision event. `at` is the event's time and `reason` its recorded reason. An allow of an approved call is never counted in its scope, whatever follows.
+
 ## Conclusion
 
 v1.8 closes the gaps the harnesses met first, each without breaking a program written for v1.7, and leaves the three larger changes for later.
