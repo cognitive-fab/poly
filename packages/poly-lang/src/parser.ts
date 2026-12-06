@@ -1566,6 +1566,32 @@ class Parser {
           this.next(); this.next(); this.expect('terminal'); this.expect('->');
           base.extra.push('parent-terminal', this.ident());
         }
+        // PT2's Grants (S595): `with grants { "k1", … } [budget b cap <currency> <amount>]`; an empty set parses (PL1201).
+        if (this.at('with') && this.at('grants', 1)) {
+          this.next(); this.next(); this.expect('{');
+          const kinds: string[] = [];
+          while (!this.atPunct('}')) {
+            kinds.push(this.str('an effect kind'));
+            if (!this.atPunct('}')) this.expect(',');
+          }
+          this.next();
+          let budget: { name: string; currency: string; amount: number } | null = null;
+          if (this.at('budget')) {
+            this.next();
+            const name = this.ident('a budget name');
+            this.word('cap');
+            const currency = this.ident('a currency');
+            const tok = this.peek();
+            if (tok.kind !== 'int' && tok.kind !== 'decimal') this.fail('expected an amount such as 0.50');
+            this.next();
+            // PS18.3: the amount in micro-units, exactly, as a budget's cap is read.
+            const [whole, frac = ''] = tok.text.split('.');
+            const amount = Number(whole) * 1_000_000 + Number(frac.padEnd(6, '0'));
+            if (!Number.isSafeInteger(amount)) this.fail(`the amount ${tok.text} is out of range`, tok);
+            budget = { name, currency, amount };
+          }
+          base.grants = { kinds, budget };
+        }
         break;
       case 'send':
         base.to = this.expr(false, true);

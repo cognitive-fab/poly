@@ -277,6 +277,8 @@ export class PolyRuntime {
     // PS18.2: a route's call runs its tier's provider, through the runtime's own handler.
     this.#routing = new RoutingHost(kernel, store, verified.routes, verified.budgets, () => this.now(), this.records, (r) => verified.machines.find((x) => x.id === r.decision.machine)?.manifest?.effects?.[`decision.${r.decision.name}`]?.decision?.result ?? null);
     for (const r of verified.routes) builtins[r.effectKind] = this.#routing.handler(r);
+    // PS18.4b (S595): a spawn's budget adds addresses, read from the parents' certified manifests.
+    this.#routing.grantsOf = (machineId) => this.grantsOf(machineId);
     // PT33.9: a witness test's stand-in target runs in place of a host handler.
     for (const [kind, h] of Object.entries(opts.standIns ?? {})) builtins[kind] = h;
     // PS18.4a (S454): each unrouted decision's budget, as its certified manifest entry gives it.
@@ -368,6 +370,8 @@ export class PolyRuntime {
       },
       // PS18.4, S353: a tier's call is read against its budget before any policy, and reserved with its allow.
       budgetCheck: (row, approved) => this.#routing.budgetCheck(row, approved),
+      // PS8.9a (S595): the grants narrowed along the spawn chain, checked before the budget and any policy.
+      outsideGrants: (row) => this.outsideGrants(row.instance_id, row.kind),
       reserve: (row, plan) => this.#routing.reserve(row, plan),
       onTerminal: (row, action) => this.#routing.settle(row, action),
       reserveAttempt: (row, attempt) => this.#routing.reserveAttempt(row, attempt),
@@ -1546,6 +1550,28 @@ export class PolyRuntime {
     }
   }
 
+  /**
+   * PS8.9a, PT6.4 (S595): whether an intent's kind is outside its instance's grants: the intersection of the grants of
+   * every spawn with grants on its chain, read from the parents' certified manifests. An instance no such spawn starts
+   * has no grants, and nothing is outside them.
+   */
+  outsideGrants(instance: string, kind: string): boolean {
+    let allowed: Set<string> | null = null;
+    for (let a = instance; a.includes('/'); a = a.slice(0, a.lastIndexOf('/'))) {
+      const parent = a.slice(0, a.lastIndexOf('/'));
+      const machine = (this.store.db.prepare('SELECT machine_id FROM pr_instance WHERE instance_id = ?').get(parent) as { machine_id: string } | undefined)?.machine_id;
+      const entry = machine ? this.grantsOf(machine).find((g) => g.key === a.slice(a.lastIndexOf('/') + 1)) : undefined;
+      if (!entry) continue;
+      allowed = new Set(entry.grants.filter((k) => allowed === null || allowed.has(k)));
+    }
+    return allowed !== null && !allowed.has(kind);
+  }
+
+  /** PT6.4 (S595): a machine's spawns with grants, as its certified manifest lists them. */
+  grantsOf(machineId: string): { key: string; grants: string[]; budget?: { budget: string; cap: number } }[] {
+    return ((this.verified.machines.find((m) => m.id === machineId)?.manifest as { detachedGrants?: { key: string; grants: string[]; budget?: { budget: string; cap: number } }[] } | null)?.detachedGrants) ?? [];
+  }
+
   /** PS8.9: whether a mandate was revoked; revoking one revokes every mandate beneath it, since every chain holds it. */
   mandateRevoked(id: string): boolean {
     return !!this.store.db.prepare('SELECT 1 FROM poly_revoked_mandate WHERE id = ?').get(id);
@@ -1831,12 +1857,16 @@ export class PolyRuntime {
       cite: (given, ids, run, intent) => this.memory.cite(given, ids, run, intent, this.now()),
     };
     // PS18.4a (S454): a decision under a budget is priced from its certified table, and its record kept for settlement.
-    const priced = entry.decision?.budget;
-    const budget = priced ? {
+    // S595 amendment 1: each call reads the budget its own instance's machine names, not the first machine declaring the kind.
+    const machineIdOf = (instance: string) => (this.store.db.prepare('SELECT machine_id FROM pr_instance WHERE instance_id = ?').get(instance)?.machine_id as string | undefined) ?? '';
+    const budget = (instance: string) => {
+      const priced = this.verified.machines.find((m) => m.id === machineIdOf(instance))?.manifest?.effects?.[kind]?.decision?.budget;
+      return priced ? {
       ...priced,
       scope: (instance: string) => { const id = this.store.db.prepare('SELECT machine_id FROM pr_instance WHERE instance_id = ?').get(instance)?.machine_id as string | undefined ?? ''; return id.slice(0, id.lastIndexOf('.')); },
       keep: (intent: string, record: DecisionRecord & Record<string, unknown>) => this.#routing.keep(intent, record),
     } : null;
+    };
     this.#handlers.set(kind, decisionHandler(decision, entry.decision?.provider ?? null, config, this.records, { content: entry.decision?.result === 'content', cites: entry.decision?.cites ?? null, mem, abstains: !!entry.onAbstain?.action, keep: (body: string) => this.store.keep(body) }, budget, entry.decision?.result && typeof entry.decision.result === 'object' && !Array.isArray(entry.decision.result) ? Object.keys(entry.decision.result) : null));
   }
 

@@ -185,8 +185,10 @@ export interface DecisionBudgetHost {
 }
 
 /** The adapter: the effect handler for `decision.<d>`, recording the full record for the ledger by intent id. */
-export function decisionHandler(decision: string, providerKind: string | null, config: ProviderConfig, records: Map<string, DecisionRecord>, memory?: { content: boolean; cites: string | null; mem: DecisionMemory; abstains?: boolean; keep?: (body: string) => string }, budget?: DecisionBudgetHost | null, fields?: string[] | null) {
+export function decisionHandler(decision: string, providerKind: string | null, config: ProviderConfig, records: Map<string, DecisionRecord>, memory?: { content: boolean; cites: string | null; mem: DecisionMemory; abstains?: boolean; keep?: (body: string) => string }, budgetOf?: DecisionBudgetHost | null | ((instance: string) => DecisionBudgetHost | null), fields?: string[] | null) {
   return async (payload: unknown, _caps: unknown, ctx: { idempotencyKey: string; instanceId?: string }) => {
+    // S595 amendment 1: the budget of the call's own instance's machine (PS18.4a).
+    const budget = typeof budgetOf === 'function' ? budgetOf(ctx.instanceId ?? '') : budgetOf ?? null;
     // PS18.4a, K15: a decision under a budget gives its provider both token limits with the question, as a tier does.
     const question = { decision, payload, intent: ctx.idempotencyKey, ...(budget ? { limits: { maxInputTokens: budget.maxInputTokens, maxTokens: budget.maxTokens } } : {}) };
     const t0 = Date.now();

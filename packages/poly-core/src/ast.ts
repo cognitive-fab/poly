@@ -615,6 +615,8 @@ export interface IntentStmt extends NodeBase {
   generated?: 'channel';
   /** PS15.1: a send of the instantiated conversation whose Peer action the binding renamed, as the Peer named it. */
   renamedFrom?: string;
+  /** PS8.9a, PS18.4b (S595): a detached spawn's grants, the effect kinds as written, and its budget, the cap in micro-units. */
+  grants?: { kinds: string[]; budget: { name: string; currency: string; amount: number } | null };
 }
 
 export interface NamedArg {

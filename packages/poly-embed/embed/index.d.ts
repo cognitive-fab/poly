@@ -149,7 +149,7 @@ export declare function forEach(v: string, lo: number, hi: Expr, body: Stmt[]): 
 export declare function emit(effect: string, args: Args): Stmt;
 export declare function after(duration: string, action: string, args: Args, key: string, index?: Expr): Stmt;
 export declare function cancel(key: string, index?: Expr): Stmt;
-export declare function spawn(machine: string, key: string, opts?: { index?: Expr; detached?: true; create?: [string, Args]; complete?: string; parentTerminal?: string }): Stmt;
+export declare function spawn(machine: string, key: string, opts?: { index?: Expr; detached?: true; create?: [string, Args]; complete?: string; parentTerminal?: string; grants?: string[]; budget?: [budget: string, currency: string, amount: number] }): Stmt;
 export declare function send(to: Expr, action: string, args: Args, as?: string): Stmt;
 export declare function signal(key: string, index: Expr | null, action: string, args: Args): Stmt;
 export declare function named(param: string, e: Expr): Expr;

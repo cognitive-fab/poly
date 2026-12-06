@@ -110,6 +110,8 @@ export interface WorkerOptions {
   channelOf?: (row: OutboxRow) => Proposal['channel'] | null;
   /** PS8.9, S199: whether the emitting step's innermost mandate excludes this effect; such a proposal is denied before any policy. */
   outsideMandate?: (row: OutboxRow) => boolean;
+  /** PS8.9a (S595): whether the intent's kind is outside its instance's grants, narrowed along the spawn chain. */
+  outsideGrants?: (row: OutboxRow) => boolean;
   /**
    * PS16.3, S199: the grant check of an effect that uses a credential: a refusal, final whatever a policy says, or the
    * field `credential` and the grant instance's sequence number the allow reads; null for an effect with no `uses`.
@@ -476,14 +478,16 @@ export class EffectWorker {
           if (mem && 'fields' in mem) Object.assign(proposal, mem.fields);
           // PS18.4, S353: a tier's call, or a budgeted decision's (PS18.4a), is read against its budget next; its refusal
           // is final whatever a policy says.
-          const budget = this.opts.budgetCheck?.(row, d === 2) ?? null;
+          // PS8.9a (S595, amendment 1): the grants come before the budget, so a proposal outside them reserves nothing.
+          const ungranted = this.opts.outsideGrants?.(row) ?? false;
+          const budget = ungranted ? null : this.opts.budgetCheck?.(row, d === 2) ?? null;
           if (budget) { if (budget.route) proposal.route = budget.route; if (budget.budget) proposal.budget = budget.budget; }
           // PS16.3, S199: the grant check comes next, then the mandate's; each refusal is final whatever a policy says.
           const grant = this.opts.grantCheck?.(row, decl) ?? null;
           if (grant && 'credential' in grant) proposal.credential = grant.credential;
           let g: GateDecision;
           try {
-            g = origin ? { decision: 'deny', reason: origin.deny } : mem && 'deny' in mem ? { decision: 'deny', reason: mem.deny } : mem && 'escalate' in mem ? { decision: 'escalate', reason: String(mem.escalate) }
+            g = ungranted ? { decision: 'deny', reason: 'outside-mandate', record: { gateDecision: 'grants' } } : origin ? { decision: 'deny', reason: origin.deny } : mem && 'deny' in mem ? { decision: 'deny', reason: mem.deny } : mem && 'escalate' in mem ? { decision: 'escalate', reason: String(mem.escalate) }
               : budget && 'refuse' in budget ? (budget.refuse === 'escalate' ? { decision: 'escalate', reason: 'budget' } : { decision: 'deny', reason: 'budget' })
               : grant && 'deny' in grant ? { decision: 'deny', reason: grant.deny, ...(grant.reads ? { reads: grant.reads } : {}) }
               : this.opts.outsideMandate?.(row) ? { decision: 'deny', reason: 'outside-mandate' } : await this.gate.propose(proposal, snapshot, approval ? await this.laterOf(row, proposal) : undefined);

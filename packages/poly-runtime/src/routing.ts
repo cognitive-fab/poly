@@ -81,6 +81,8 @@ export class RoutingHost {
 
   /** PS18.4a: each unrouted decision's budget, by its machine and kind, from the certified manifests; the runtime sets it. */
   readonly decisionBudgets = new Map<string, DecisionBudget>();
+  /** PT6.4, S595: a machine's spawns with grants, from its certified manifest (`detachedGrants`). */
+  grantsOf: (machineId: string) => { key: string; grants: string[]; budget?: { budget: string; cap: number } }[] = () => [];
 
   /** PS18.7: each work order's budget, by its machine and kind, from the certified workflow descriptors; the runtime sets it. */
   readonly orderBudgets = new Map<string, OrderBudget>();
@@ -147,10 +149,22 @@ export class RoutingHost {
   addresses(budget: VerifiedBudget, run: string, at: number): ReservationPlan[] {
     const machine = this.machineOf(run) ?? '';
     const scope = machine.slice(0, machine.lastIndexOf('.'));
-    return budget.caps.map((c) => {
+    const plan = budget.caps.map((c) => {
       const where = c.run ? `run:${run}` : [c.scope ? `scope:${scope}` : null, c.period ? `${c.period}:${periodKey(c.period, at)}` : null].filter(Boolean).join(':');
       return { instance: `budget:${budget.name}:${where}`, cap: c.amount, amount: 0 };
     });
+    // PS18.4b (S595): each ancestor-or-self of the call's instance spawned with this budget adds its spawn address, and
+    // its parent's address of the cap per run when the budget has one.
+    const perRun = budget.caps.find((c) => c.run);
+    for (let a = run; a.includes('/'); a = a.slice(0, a.lastIndexOf('/'))) {
+      const parent = a.slice(0, a.lastIndexOf('/'));
+      const key = a.slice(a.lastIndexOf('/') + 1);
+      const entry = this.grantsOf(this.machineOf(parent) ?? '').find((g) => g.key === key && g.budget?.budget === budget.name);
+      if (!entry?.budget) continue;
+      plan.push({ instance: `budget:${budget.name}:spawn:${a}`, cap: entry.budget.cap, amount: 0 });
+      if (perRun) plan.push({ instance: `budget:${budget.name}:run:${parent}`, cap: perRun.amount, amount: 0 });
+    }
+    return plan.filter((p, i) => plan.findIndex((q) => q.instance === p.instance) === i);
   }
 
   /** Whether a reservation fits an instance as it is now: a missing one is opened with its cap, so it fits up to it. */

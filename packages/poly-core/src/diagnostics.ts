@@ -239,6 +239,7 @@ export const CODES: Record<string, CodeInfo> = {
   // M4 review C5, K10: a send of an action that completes one of the receiver's decisions.
   PL6204: { name: 'DECISION_COMPLETION_SENT', stage: 'types', severity: 'error' },
   PL6205: { name: 'ABSTENTION_ON_ROUTED_DECISION', stage: 'types', severity: 'error' },
+  PL6848: { name: 'GRANTS_WIDENED', stage: 'types', severity: 'error' },
   // S52: one action wired as a child completion or cancel and as an effect completion or a timer action.
   PL6102: { name: 'SHARED_COMPLETION_ACTION', stage: 'types', severity: 'error' },
   // PT6.2: outside a labelled scope an unlabelled effect is a finding.

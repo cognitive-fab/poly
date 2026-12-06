@@ -1917,6 +1917,8 @@ class Checker {
       }
     }
     if (spec.onParentTerminal && !spec.onComplete) this.err('PL1201', s, `an attached spawn writes on complete before on parent terminal; the bare form is a detached spawn's stop (PT2, S594)`);
+    // PS8.9a (S595): an attached child is part of its parent's cascade and scope, so it takes no grants.
+    if (s.grants) this.err('PL1201', s, `an attached spawn takes no grants: grants narrow a detached child, a separate actor (PS8.9a, S595)`);
     if (spec.onParentTerminal) {
       const act = actionOf(child, spec.onParentTerminal);
       if (!act) this.err('PL1001', s, `on parent terminal -> ${spec.onParentTerminal}: no action ${spec.onParentTerminal} in ${child.name}`);
@@ -1936,6 +1938,7 @@ class Checker {
     const spec = childSpec(s, this.module.name);
     const child = this.childMachine(s);
     if (spec.onComplete) this.err('PL1201', s, `a detached child takes no on complete wiring: its completion is a message it sends (PT6.4, S60)`);
+    if (s.grants) this.spawnGrants(s, child);
     // PS7.5a, PT6.4 (S594): a detached spawn may wire its stop, which the runtime sends when the parent stops.
     if (spec.onParentTerminal && child) {
       const act = child.items.find((i): i is A.Action => i.kind === 'Action' && i.name === spec.onParentTerminal);
@@ -1963,6 +1966,27 @@ class Checker {
     if (scope.locals.has(s.as) || scope.params.has(s.as) || this.facts!.fieldTypes.has(s.as)) { this.err('PL1002', s, `${s.as} is already a name here`); return; }
     const name = this.targetName(s.target);
     scope.locals.set(s.as, { ty: { k: 'ref', machine: name }, res: { k: 'child', key: s.as, machine: name } });
+  }
+
+  /**
+   * PS8.9a, PS18.4b, PT6.4 (S595): a spawn's grants and budget. The grants are a non-empty set of kinds, each held by the
+   * parent: its own effects' and decisions' kinds, narrowed by every spawn of the module that starts it with grants
+   * (PL6848 otherwise). The budget is a budget of the module, in its currency, with a positive cap.
+   */
+  private spawnGrants(s: A.IntentStmt, child: A.Machine | null): void {
+    const g = s.grants!;
+    void child;
+    if (!g.kinds.length) this.err('PL1201', s, `a spawn's grants name at least one effect kind (PT6.4, S595)`);
+    const dup = g.kinds.find((k, i) => g.kinds.indexOf(k) !== i);
+    if (dup !== undefined) this.err('PL1201', s, `a spawn's grants name ${dup} twice (PT6.4, S595)`);
+    if (g.budget) {
+      const b = this.module.decls.find((x): x is A.Budget => x.kind === 'Budget' && x.name === g.budget!.name);
+      if (!b) this.err('PL1001', s, `the spawn's budget ${g.budget.name} is not a budget of module ${this.module.name} (PS18.4b, S595)`);
+      else if (b.caps.some((c) => c.currency !== g.budget!.currency)) this.err('PL6844', s, `the spawn's cap is in ${g.budget.currency}, and budget ${b.name} caps ${[...new Set(b.caps.map((c) => c.currency))].join(' and ')} (PS18.3, S595)`);
+      if (!(g.budget.amount > 0)) this.err('PL1201', s, `a spawn's cap is positive (PS18.4b, S595)`);
+    }
+    const held = holdsOf(this.module, this.machine!);
+    for (const k of new Set(g.kinds)) if (!held.has(k)) this.err('PL6848', s, `${this.machine!.name} grants ${k}, which it does not hold: a child is never started with more than its parent may do (PS8.9a, S595)`);
   }
 
   /**
@@ -3481,6 +3505,30 @@ export const SOURCE_ADAPTERS = new Set(['postgres', 'opensearch', 'gmail']);
  * S41: an effect with no `kind` has its name as its kind; PS17.2, PS17.5: a retrieval's and a remember's are the
  * runtime's, and an envelope retrieval's is source.<s>.envelope (S459), labelled as a retrieval of s by effectLabels.
  */
+/**
+ * PS8.9a (S595): the kinds a machine holds: its own effects' kinds and `decision.<d>` for its decisions, narrowed by the
+ * grants of every spawn of the module that starts it with grants.
+ */
+export function holdsOf(module: A.Module, m: A.Machine): Set<string> {
+  const own = new Set<string>();
+  for (const it of m.items) {
+    if (it.kind === 'EffectDecl') own.add(effectKind(it));
+    if (it.kind === 'Decision') own.add(`decision.${it.name}`);
+  }
+  const walk = (body: A.Stmt[]): void => {
+    for (const s of body) {
+      if (s.kind === 'Intent' && s.op === 'spawn' && s.modifier === 'detached' && s.grants && s.target.split('.').pop() === m.name && (!s.target.includes('.') || s.target.slice(0, s.target.lastIndexOf('.')) === module.name)) {
+        for (const k of [...own]) if (!s.grants.kinds.includes(k)) own.delete(k);
+      }
+      if (s.kind === 'If') { walk(s.then); walk(s.else ?? []); }
+      if (s.kind === 'Match') for (const a of s.arms) walk(a.body);
+      if (s.kind === 'For') walk(s.body);
+    }
+  };
+  for (const d of module.decls) if (d.kind === 'Machine') for (const it of d.items) if (it.kind === 'Handler') walk(it.body);
+  return own;
+}
+
 export function effectKind(e: A.EffectDecl): string {
   for (const it of e.items) {
     if (it.kind === 'EffRetrieve') return `source.${it.source}.${it.envelope ? 'envelope' : 'retrieve'}`;

@@ -147,6 +147,18 @@ export async function readBack(module: A.Module, M: RMachine, dir: string, state
       };
       for (const it of decl.items) if (it.kind === 'Handler') walkStops(it.body);
       differ('effects.manifest.json detachedStops', (manifest as { detachedStops?: unknown[] }).detachedStops ?? [], stops);
+      // PT6.4 (S595): the spawns that grant, read from the handlers here in source order, the cap in micro-units.
+      const granting: Record<string, unknown>[] = [];
+      const walkGrants = (body: A.Stmt[]): void => {
+        for (const s of body) {
+          if (s.kind === 'Intent' && s.op === 'spawn' && s.modifier === 'detached' && s.as && !s.index && s.grants) granting.push({ key: s.as, machine: s.target.includes('.') ? s.target : `${module.name}.${s.target}`, grants: [...s.grants.kinds], ...(s.grants.budget ? { budget: { budget: s.grants.budget.name, cap: s.grants.budget.amount } } : {}) });
+          if (s.kind === 'If') { walkGrants(s.then); walkGrants(s.else ?? []); }
+          if (s.kind === 'Match') for (const a of s.arms) walkGrants(a.body);
+          if (s.kind === 'For') walkGrants(s.body);
+        }
+      };
+      for (const it of decl.items) if (it.kind === 'Handler') walkGrants(it.body);
+      differ('effects.manifest.json detachedGrants', (manifest as { detachedGrants?: unknown[] }).detachedGrants ?? [], granting);
       differ('effects.manifest.json kinds', Object.keys(manifest.effects).sort(), [...byKind.keys(), ...decisions.map((d) => M.decisions.get(d.name)!.kind), ...[...judged].map((d) => `outcome.${d}`)].sort());
       for (const d of judged) {
         differ(`effects.manifest.json outcome.${d}`, manifest.effects[`outcome.${d}`] ?? null, { payloadSchema: { outcome: { type: 'string', required: true } }, retry: { maxAttempts: 1, baseMs: 500, timeoutMs: 30000 }, class: 'none', outcome: { decision: d } });

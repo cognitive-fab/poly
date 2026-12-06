@@ -776,7 +776,7 @@ class Reader {
         const [m, key, opts] = this.argsOf(c, 2, 3);
         base.target = this.str(m);
         base.as = this.str(key);
-        const o = this.opts(opts, ['index', 'detached', 'create', 'complete', 'parentTerminal']);
+        const o = this.opts(opts, ['index', 'detached', 'create', 'complete', 'parentTerminal', 'grants', 'budget']);
         if (o.has('detached')) {
           if (!this.bool(o.get('detached')!)) this.fail(o.get('detached')!, 'write detached: true, or leave it out');
           base.modifier = 'detached';
@@ -789,8 +789,21 @@ class Reader {
         }
         if (o.has('complete')) base.extra.push('complete', this.str(o.get('complete')!));
         if (o.has('parentTerminal')) {
-          if (!o.has('complete')) this.fail(o.get('parentTerminal')!, 'on parent terminal follows on complete (PT2)');
+          // S594, S595 amendment 1: a detached spawn's stop stands alone; an attached spawn writes complete first.
+          if (!o.has('complete') && base.modifier !== 'detached') this.fail(o.get('parentTerminal')!, 'on parent terminal follows on complete on an attached spawn (PT2)');
           base.extra.push('parent-terminal', this.str(o.get('parentTerminal')!));
+        }
+        // PS8.9a, PS18.4b (S595): grants: ['k1', …] and budget: ['b', '<currency>', <amount>].
+        if (o.has('budget') && !o.has('grants')) this.fail(o.get('budget')!, 'a spawn budget is written with its grants (PT2)');
+        if (o.has('grants')) {
+          const kinds = this.arr(o.get('grants')!).map((k) => this.str(k));
+          let budget: { name: string; currency: string; amount: number } | null = null;
+          if (o.has('budget')) {
+            const parts = this.arr(o.get('budget')!);
+            if (parts.length !== 3) this.fail(o.get('budget')!, "a spawn budget is ['b', '<currency>', <amount>] (PT2)");
+            budget = { name: this.str(parts[0]), currency: this.str(parts[1]), amount: this.amount(parts[2]) };
+          }
+          base.grants = { kinds, budget };
         }
         break;
       }
