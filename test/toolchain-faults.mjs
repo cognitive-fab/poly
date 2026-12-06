@@ -100,6 +100,9 @@ export const FAULT_SOURCES = {
   // PS7.5a, PT6.4 (S594): the parent's detachedStops, which the runtime reads to stop its detached children when it is
   // terminal, with an entry left out, so that child would never be stopped. The session wires two stops.
   'detached-stop-dropped': ['test/fixtures/s594/session.poly'],
+  // PS8.9a, PT6.4 (S595): the parent's detachedGrants, which the runtime reads to narrow a child's mandate scope, with a
+  // kind added to the first entry, so that child would be allowed a kind its spawn never granted.
+  'spawn-grants-widened': ['test/fixtures/s595/crew.poly'],
   // PS18.7 (M7.5): a workflow's budget in its descriptor, which the runtime reserves on: dropped, and the order cap raised.
   'workflow-budget-dropped': ['test/fixtures/m7/workflow-budget/desk.poly'],
   'workflow-order-cap-raised': ['test/fixtures/m7/workflow-budget/desk.poly'],
