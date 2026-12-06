@@ -94,7 +94,7 @@ Stmt        = "require" Expr "else" "reject" String
             | "decide" Ident "(" [ Args ] ")"
             | "adjudicate" Ident "as" ( "Correct" | "Wrong" ) ;   (* PD2.4, S129 *)
 Key         = Ident [ "[" Expr "]" ] ;
-Grants      = "with" "grants" "{" String { "," String } "}" [ "budget" Ident "cap" Ident Decimal ] ;   (* PS8.9a, PS18.4b *)
+Grants      = "with" "grants" "{" [ String { "," String } ] "}" [ "budget" Ident "cap" Ident Decimal ] ;   (* PS8.9a, PS18.4b; an empty set parses and is PL1201 *)
 ChildWiring = "on" "complete" "->" Ident [ "on" "parent" "terminal" "->" Ident ]
             | "on" "parent" "terminal" "->" Ident ;   (* the second form: a detached spawn's stop alone, S594 *)
 Arm         = Pattern "=>" ( Block | Stmt ) ;
@@ -222,7 +222,7 @@ The `Policy` production is in PT8, in its own file type. The `Workflow` producti
   | `for i in lo..n { … }` | `forEach('i', lo, n, [...])` |
   | `emit k(args)` | `emit('k', args)`; args are an array when positional, an object when named |
   | `after d -> A(args) as k[i]`, `cancel k[i]` | `after('d', 'A', args, 'k', i?)`, `cancel('k', i?)` |
-  | `spawn [detached] M as k[i] -> A(args) on complete -> P on parent terminal -> C` | `spawn('M', 'k', { index?, detached?, create?: ['A', args], complete?: 'P', parentTerminal?: 'C' })` |
+  | `spawn [detached] M as k[i] -> A(args) on complete -> P on parent terminal -> C` | `spawn('M', 'k', { index?, detached?, create?: ['A', args], complete?: 'P', parentTerminal?: 'C', grants?: ['k1', …], budget?: ['b', 'usd', 0.004] })` (a detached spawn's `parentTerminal` without `complete`, S594; `grants` and `budget`, S595) |
   | `signal k[i] -> A(args)`, `send r <- A(args)` | `signal('k', i \| null, 'A', args)`, `send(r, 'A', args)` |
   | `decision`, `decide` (PD1) | `decision('d', { p: T }, R, [provider('…'), labels([…]), timeout('800ms'), band(lo, hi), okWith('r', 'A', args), failed('A', args), abstained('A', args)])`, `decide('d', args)` (`abstained`, S593) |
   | `adjudicate` (PD2.4, S129) | `adjudicate('d', 'Correct')` or `adjudicate('d', 'Wrong')` |
@@ -539,6 +539,12 @@ These are **attached** children: checked as a cascade (PT7) and co-located with 
 - **The checks.** Each grant is an effect kind as an `effect` writes it, or `decision.<d>` (`PL1201` for an empty set or a kind written twice). A spawn whose grants name a kind its parent does not hold is `PL6848 GRANTS_WIDENED`, refused (PS8.9a); the kinds a machine holds are its own effects' and decisions', narrowed by every spawn of the program that starts it with grants. `with grants` on an attached spawn is `PL1201`. `budget b` names a budget of the module (`PL1001` otherwise), its currency is `b`'s (`PL6844`), and its amount is positive (`PL1201`).
 - **Lowering.** The parent's effects manifest lists its spawns with grants as `detachedGrants`: one `{ key, machine, grants, budget? }` per spawn, in source order, `grants` as written, `budget` `{ budget, cap }` with the cap in micro-units. A machine that grants nothing has no `detachedGrants`. poly-ref reads it back and compares it with the source; the broken lowering `spawn-grants-widened`, which adds a kind to the first entry, is in the explicit list of toolchain faults.
 - **Run time.** For an intent of instance `i`, before any policy and beside PS8.9's mandate check, the runtime computes `i`'s allowed kinds from the certified manifests: for each prefix `<P>/<k>` of `i`'s address that a `detachedGrants` entry of `P`'s machine names, its grants, intersected. When some entry applies and the intent's kind is outside the intersection, the intent is denied `outside-mandate` (its `verdict` event records `gateDecision: "grants"`), and its `failed` completion runs as for any deny. A decision under `b` reserves on the addresses PS18.4b adds, in the transaction that records its allow, as on its own.
+- **Amendment 1 (S595).** From the separate writer's report on 646e1e97, before any code:
+  - **The embedded surface** writes grants and a spawn budget as `grants: ['k1', …]` and `budget: ['b', '<currency>', <amount>]` in `spawn`'s options, and a detached spawn's stop (S594) as `parentTerminal` without `complete`; the printer writes them and the reader reads them back to the same module, as for every other item.
+  - **What a machine holds** is read as PS8.9a states it: its own kinds, narrowed by the spawns that start it with grants, not by its ancestors' grants. A grant that a spawn with no grants between makes ineffective (a grandchild granted a kind its grandparent's grants exclude) checks CLEAN; the runtime's intersection along the chain denies it. Recorded for the owner.
+  - **Order.** The grants check comes before the budget check: a proposal outside the grants reserves nothing.
+  - **Not checked in v1.8.** A spawn cap below one call's reservation (the call is refused `budget` at run time, PS18.4); a `budget b` on a spawn whose child declares no decision under `b` (a descendant may).
+  - **A defect of v1.7, fixed with S595.** PS18.4a gives a decision's budget from its own machine's entry. The runtime took a decision kind's budget from the first machine of the build that declares the kind, so when two machines declare a decision of one name, one under a budget and one without, a call of the budgeted one could be released with no cost. Each call now reads the budget of its own instance's machine. A parent that grants a decision it declares meets this shape, so S595 needs it.
 - **Not in v1.8.** Grants name kinds only, not payload values, targets or labels; a send is not checked against them (a send is not an effect kind). The checker does not report a child effect its grants never allow: the gate's denial is explored as any deny.
 
 
