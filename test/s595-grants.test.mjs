@@ -4,17 +4,26 @@
 // manifest lists `detachedGrants`, read back by poly-ref; at run time a proposal outside the grants, intersected along
 // the spawn chain, is denied `outside-mandate` with `gateDecision: "grants"`; and a budget given at spawn adds the
 // address `budget:b:spawn:<c>` and makes the child's calls count against its parent's cap per run. Written by a
-// separate writer from the specification commit 64ca59d0 alone, before any code (rule 7a). Every provider is recorded
-// (S356): no test calls a model.
+// separate writer from the specification commit 64ca59d0 and its amendment 1 (a82e1890) alone, before any code (rule
+// 7a). Every provider is recorded (S356): no test calls a model.
 //
 // The source is test/fixtures/s595/crew.poly: a lead that starts agents `w` (search, write and the draft, a cap of
 // 0.004 usd), `a` (search and the draft, a cap of 0.002 usd, with S594's stop) and `u` (no grants); an agent's leaf
 // `n` (search) and sub `o` (no grants); and the sub's leaf `f` (search and write). Its header says why every draft names
-// the budget. With every grant clause removed it is a v1.7 program, which the guards run.
+// the budget. With every grant clause removed it is a v1.7 program, which the guards run. test/fixtures/s595/twins.poly
+// is the v1.7 defect amendment 1 fixes with S595: two machines declare a decision `draft`, one under a budget.
+//
+// What amendment 1 settles:
+//   - `with grants { }` parses (PT2) and is PL1201; no PL0001 is reported for it.
+//   - The embedded surface writes `grants: [...]` and `budget: ['b', '<currency>', <amount>]` in spawn's options, and a
+//     detached spawn's stop as `parentTerminal` without `complete`. The crew and S594's session print and read back
+//     to the same module digest, and the embedded file checks as the text does (the same verdict and codes).
+//   - The grants check comes before the budget check: a proposal outside the grants reserves nothing, so no budget
+//     instance is opened for it and no reservation row is written.
+//   - What a machine holds is narrowed by the spawns that start it, not by its ancestors (kept as read below).
+//   - Each decision's call reads the budget of its own instance's machine (PS18.4a).
 //
 // Where the text leaves something open, this file reads it so:
-//   - `with grants { }` is PL1201, as PT6.4 says, though PT2's Grants rule writes at least one String: the parser
-//     accepts the empty set and the checker refuses it. No PL0001 is reported for it.
 //   - An attached spawn with grants (PL1201) is asserted to include PL1201 and no PL0001; other codes the variant may
 //     add (its parent holds no kind at all) are not asserted.
 //   - Each diagnostic is counted on the whole report (module and machines): one PL6848 per widening spawn, one PL1201
@@ -32,8 +41,7 @@
 //     nothing else of the manifest's grants.
 //   - A grants denial is recorded on the proposing instance's own chain (`rt.chain(<i>)`), as every gate verdict is
 //     today, with `effectKind`, `outcome: "denied"`, `reason: "outside-mandate"` and `gateDecision: "grants"`.
-//     "Before any policy" is read as: no handler runs for it and no provider is asked. Whether a budget reservation is
-//     made before the grants check and then released is not specified; the tests assert only that nothing stays held.
+//     "Before any policy" is read as: no handler runs for it and no provider is asked.
 //   - Run time follows the chain, not what a machine holds: `w` was granted write, so its write is allowed, though the
 //     agent's machine does not hold write in the checker's sense.
 //   - Addresses: `budget:b:run:<i>` is the call's own per-run address (PS18.4); the descendant `L1/a/o`, spawned with
@@ -42,12 +50,19 @@
 //     `L1`, not the parent of the decision's instance).
 //   - A call refused by one cap is denied `budget` with the budget's default `on exhausted` (deny), and its failed
 //     completion runs; a refused call leaves no spend and no held reservation on any address.
-//   - Not covered: the embedded surface (PT2 gives no `spawn(…, { grants })` form; the specification is silent), a
-//     mandate from the verifier adapter beside grants, and a send (not an effect kind, so never checked).
+//   - The embedded printer writes the options as written in the text: the test matches `grants` and `budget` by
+//     their values, with either quote, not the printer's spacing.
+//   - The twins: the plain machine's call reserves nothing (no budget instance for its run), as v1.7 does; the costed
+//     machine's call reserves and settles 1,800 on `budget:session:run:<i>`, and its decision event records that cost.
+//   - Not covered: a mandate from the verifier adapter beside grants, a send (not an effect kind, so never checked),
+//     a spawn cap below one reservation and a spawn budget no decision uses (neither is checked in v1.8, amendment 1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parse } from '@poly/lang';
+import { digest } from '@poly/core';
+import { printModule, readEmbedded } from '@poly/embed';
 import { FAULTS } from '@poly/lower';
 import { translationValidate } from '@poly/ref';
 import { admit, checkFile } from '@poly/check';
@@ -59,6 +74,8 @@ const CREW = 'test/fixtures/s595/crew.poly';
 const FIX = join(ROOT, 'test', 'fixtures', 's595');
 const SRC = readFileSync(join(ROOT, CREW), 'utf8');
 const CHILDREN_SRC = readFileSync(join(ROOT, 'conformance', 'm1', 'children.poly'), 'utf8');
+const TWINS = 'test/fixtures/s595/twins.poly';
+const SESSION_SRC = readFileSync(join(ROOT, 'test', 'fixtures', 's594', 'session.poly'), 'utf8');
 const OUT = join(ROOT, '.poly', 'test-s595');
 const TEXT = { text: 'draft a reply' };
 // PS18.3: 2000 input tokens at 100,000 and 4000 output at 400,000 micro-units per million: 200 + 1,600.
@@ -105,10 +122,10 @@ const byMachine = (bs, name) => { const b = bs.find((x) => x.machine === name); 
 // ── Run time: what the tests read ───────────────────────────────────────────────────────────────────────────────
 
 /** Admits a crew source (the fixture, or a variant of it) as a project, with its price table beside it. */
-async function admittedCrew(name, src = SRC) {
+async function admittedCrew(name, src = SRC, file = CREW) {
   const key = makeKey(name);
-  const dir = project(name, [CREW], key, 'test-s595');
-  writeFileSync(join(dir, 'src', 'crew.poly'), src);
+  const dir = project(name, [file], key, 'test-s595');
+  writeFileSync(join(dir, 'src', file.split('/').pop()), src);
   cpSync(join(FIX, 'prices'), join(dir, 'src', 'prices'), { recursive: true });
   const r = await admit(dir);
   return { dir, key, build: join(dir, '.poly', 'build'), certificate: r.certificatePath, trust: { [key.id]: key.publicKey } };
@@ -117,9 +134,11 @@ let crewAdmitted;
 const crew = () => (crewAdmitted ??= admittedCrew('s595-crew').catch((error) => ({ error })));
 let v17Admitted;
 const v17 = () => (v17Admitted ??= admittedCrew('s595-v17', ungranted(SRC)).catch((error) => ({ error })));
+let twinsAdmitted;
+const twins = () => (twinsAdmitted ??= admittedCrew('s595-twins', readFileSync(join(ROOT, TWINS), 'utf8'), TWINS).catch((error) => ({ error })));
 
 /** A runtime over the admitted crew, with the handlers and the recorded provider every test uses. */
-async function runtime(admitted = crew, what = 'a program that grants at spawn') {
+async function runtime(admitted = crew, what = 'a program that grants at spawn', { kinds = ['tool.search', 'tool.write'] } = {}) {
   const a = await admitted();
   if (a.error) assert.fail(`S595: ${what} is admitted: ${String(a.error.message).slice(0, 2000)}`);
   const { rt, clock } = await loaded(a);
@@ -127,8 +146,7 @@ async function runtime(admitted = crew, what = 'a program that grants at spawn')
   const calls = [];
   const h = rt.handlerExports('src/handlers.ts');
   h.setScript(async (payload, caps, ctx) => { calls.push(ctx?.instanceId); return { ok: true }; });
-  rt.handle('tool.search', h.handle);
-  rt.handle('tool.write', h.handle);
+  for (const kind of kinds) rt.handle(kind, h.handle);
   // Each call uses both of its limits, so it costs its reservation.
   const asked = [];
   rt.provide('draft', { provider: (q) => { asked.push(q); return ANSWER; }, model: 'flash-2026-09' });
@@ -238,6 +256,53 @@ test('S595, PS8.9a: what a parent holds is narrowed by the grants it was started
   assert.equal(control.verdict, 'CLEAN', text(control));
 });
 
+// ── The embedded surface (PT2, amendment 1) ──────────────────────────────────────────────────────────────────
+
+/** Prints a source in the embedded surface and reads it back to the same module digest; returns the printed text. */
+function roundTrip(src, name) {
+  const p = parse(src);
+  assert.deepEqual(p.diagnostics.map((d) => `${d.code} ${d.message}`), [], `${name}: the text parses`);
+  let ts;
+  try { ts = printModule(p.module); } catch (e) { return assert.fail(`${name}: the embedded printer prints it: ${e.message}`); }
+  const back = readEmbedded(ts, name);
+  assert.deepEqual(back.diagnostics.map((d) => `${d.code} ${d.message}`), [], `${name}: the embedded print reads back`);
+  assert.equal(digest(back.module), digest(p.module), `${name}: the embedded print reads back to the same module`);
+  return ts;
+}
+const q = '["\']';
+
+test('S595 amendment 1, PT2: the crew prints in the embedded surface with grants and budget in spawn\'s options, reads back to the same module digest, and checks as the text does', { timeout: 300_000 }, async () => {
+  const ts = roundTrip(SRC, 'crew.ts');
+  assert.match(ts, new RegExp(`grants:\\s*\\[\\s*${q}tool\\.search${q},\\s*${q}tool\\.write${q},\\s*${q}decision\\.draft${q}\\s*\\]`), 'w\'s grants');
+  assert.match(ts, new RegExp(`budget:\\s*\\[\\s*${q}session${q},\\s*${q}usd${q},\\s*0\\.004\\s*\\]`), 'w\'s budget');
+  assert.match(ts, new RegExp(`grants:\\s*\\[\\s*${q}tool\\.search${q},\\s*${q}decision\\.draft${q}\\s*\\]`), 'a\'s grants');
+  assert.match(ts, new RegExp(`budget:\\s*\\[\\s*${q}session${q},\\s*${q}usd${q},\\s*0\\.002\\s*\\]`), 'a\'s budget');
+  assert.match(ts, new RegExp(`grants:\\s*\\[\\s*${q}tool\\.search${q}\\s*\\]`), 'n\'s grants');
+  assert.match(ts, new RegExp(`parentTerminal:\\s*${q}Stop${q}`), 'a\'s stop');
+  const t = await check(SRC);
+  const e = await check(ts, 'crew.ts');
+  assert.equal(e.verdict, t.verdict, text(e));
+  assert.equal(e.verdict, 'CLEAN', text(e));
+  assert.deepEqual(codes(e).sort(), codes(t).sort());
+});
+
+// Amendment 1: S594 left the detached spawn's bare stop out of the embedded surface; S594's own fixture (read, not
+// changed) is the case.
+test('S595 amendment 1, PT2, S594: a detached spawn\'s stop without complete prints as parentTerminal alone, reads back to the same module digest, and checks as the text does', { timeout: 300_000 }, async () => {
+  const ts = roundTrip(SESSION_SRC, 'session.ts');
+  const spawns = ts.split('\n').filter((l) => /spawn\(/.test(l));
+  assert.equal(spawns.length, 3, spawns.join('\n'));
+  for (const l of spawns) {
+    assert.match(l, new RegExp(`parentTerminal:\\s*${q}(Stop|Halt)${q}`), l);
+    assert.ok(!/complete:/.test(l), `no complete on a detached spawn: ${l}`);
+  }
+  const t = await check(SESSION_SRC, 'session.poly');
+  const e = await check(ts, 'session.ts');
+  assert.equal(e.verdict, t.verdict, text(e));
+  assert.equal(e.verdict, 'CLEAN', text(e));
+  assert.deepEqual(codes(e).sort(), codes(t).sort());
+});
+
 // ── Lowering and the read-back (PT6.4, the standing rule) ──────────────────────────────────────────────────────
 
 test('S595, PT6.4: the parent\'s effects manifest lists its spawns with grants as detachedGrants { key, machine, grants, budget? }, in source order, the cap in micro-units, beside detachedStops; translation validation agrees', { timeout: 300_000 }, async () => {
@@ -310,7 +375,7 @@ test('S595, PS8.9a, PT6.4: a child\'s proposal outside its grants is denied outs
   }
 });
 
-test('S595, PS8.9a, PT6.4: a grandchild is narrowed by both spawns\' grants: their intersection denies what its own spawn grants and its parent\'s does not', { timeout: 300_000 }, async () => {
+test('S595, PS8.9a, PT6.4: a grandchild is narrowed by both spawns\' grants: their intersection denies what its own spawn grants and its parent\'s does not; a draft outside the grants reserves nothing (amendment 1: grants before budget)', { timeout: 300_000 }, async () => {
   const { rt, clock, calls, asked } = await runtime();
   try {
     await rt.create('s595crew.Lead', { id: 'L1' });
@@ -327,6 +392,10 @@ test('S595, PS8.9a, PT6.4: a grandchild is narrowed by both spawns\' grants: the
     await assertDeniedByGrants(rt, 'L1/w/n', 'tool.write');
     await assertDeniedByGrants(rt, 'L1/w/n', 'decision.draft');
     assert.equal(asked.length, 0, 'the denied draft never reached its provider');
+    // Amendment 1: the grants check comes before the budget check, so the leaf's draft, under session, opened no
+    // budget instance and wrote no reservation, held or released.
+    assert.deepEqual(budgetsOf(rt), [], 'no budget address was used');
+    assert.equal(rt.store.db.prepare('SELECT COUNT(*) AS n FROM poly_reservation').get().n, 0, 'no reservation was made');
     assert.ok(await journalHas(rt, 'L1/w/n', 'NotDrafted'), 'the decision\'s failed completion ran');
     assert.equal(ran(calls, 'L1/w/n'), 1);
     // a/o/f: a's { search, draft }, nothing at o, then { search, write } at f: the intersection is { search }, so
@@ -457,6 +526,31 @@ test('S595, PS18.4b: a child spawned with no budget reserves on its own address 
     assert.equal((await stateOf(rt, 'L1/u')).draft, 'Done');
     assert.equal(asked.length, 1);
     assert.deepEqual(budgetsOf(rt), ['budget:session:run:L1/u']);
+  } finally {
+    await rt.close();
+  }
+});
+
+// ── A v1.7 defect fixed with S595 (amendment 1, PS18.4a) ────────────────────────────────────────────────────────
+
+test('S595 amendment 1, PS18.4a: when two machines declare a decision of one name, one under a budget, the budgeted call reserves and settles its cost on its own address and its decision event records the cost; the other reserves nothing', { timeout: 300_000 }, async () => {
+  const { rt, clock, asked } = await runtime(twins, 'the twins', { kinds: [] });
+  try {
+    await rt.create('s595twins.Plain', { id: 'p1' });
+    await rt.create('s595twins.Writer', { id: 'w1' });
+    await act(rt, clock, 'p1', 'Requested', TEXT);
+    await act(rt, clock, 'w1', 'Requested', TEXT);
+    assert.deepEqual([(await stateOf(rt, 'p1')).phase, (await stateOf(rt, 'w1')).phase], ['Written', 'Written']);
+    assert.equal(asked.length, 2);
+    const budgets = rt.store.db.prepare("SELECT instance_id FROM pr_instance WHERE machine_id = 's595twins.session.Budget' ORDER BY instance_id").all().map((r) => r.instance_id);
+    assert.deepEqual(budgets, ['budget:session:run:w1'], 'the plain call reserves nothing; the costed one on its own run');
+    const seen = await states(rt, 'budget:session:run:w1');
+    assert.deepEqual(seen.filter((s) => ['Reserve', 'Settle', 'Release'].includes(s.action)).map((s) => s.action), ['Reserve', 'Settle'], 'settled, not released');
+    assert.deepEqual(await ledgerOf(rt, 'budget:session:run:w1'), { cap: 4000, reserves: 1, settles: 1, spent: RESERVATION, reserved: 0 });
+    const [d] = (await rt.chain('w1')).filter((e) => e.kind === 'decision').map((e) => e.body);
+    assert.ok(d, 'the costed call is recorded');
+    assert.deepEqual([d.cost, d.reservation, d.usage], [{ units: RESERVATION, unit: 'micro-usd' }, RESERVATION, { input: 2000, output: 4000 }], JSON.stringify(d));
+    assert.equal(held(rt), 0);
   } finally {
     await rt.close();
   }
