@@ -2,7 +2,7 @@
 
 The one record of work in flight (W7, `docs/history/decisions-process.md`). Read it first when resuming. Each open branch has its state and next action; each open item has a destination. Updated last in any multi-step operation (W10).
 
-*Updated 2026-12-05, with the five v1.8 items landed on `v1.8`.*
+*Updated 2026-12-05, after the owner's full suite on `v1.8` and its fixes.*
 
 ## Released
 
@@ -14,7 +14,7 @@ The one record of work in flight (W7, `docs/history/decisions-process.md`). Read
 
 | Branch | Last commit | What it holds | Next |
 |---|---|---|---|
-| `v1.8` | S595 landed, 2026-12-05 | The owner's v1.8 scope (`docs/history/decisions-v1.8.md`), five items under rule 7a, all landed: S591 (every property by name), S592 (one decision per approved call, with the owner's rulings), S593 (abstention), S594 (a stop that reaches child machines), S595 (narrowed grants at spawn). Each item's touched files pass on the AMD box, except RB3 test 8 (the README status line, which names v1.8.0 at the tag). Release notes draft: `docs/release-notes-v1.8.md`, with its conclusion; its test runs wait for the release run. Not pushed, not tagged. | Waiting for the owner: the full suite (release run on the box), then the README at v1.8.0 and the tag. |
+| `v1.8` | S595 landed, 2026-12-05 | The owner's v1.8 scope (`docs/history/decisions-v1.8.md`), five items under rule 7a, all landed: S591 (every property by name), S592 (one decision per approved call, with the owner's rulings), S593 (abstention), S594 (a stop that reaches child machines), S595 (narrowed grants at spawn). Each item's touched files pass on the AMD box, except RB3 test 8 (the README status line, which names v1.8.0 at the tag). Release notes draft: `docs/release-notes-v1.8.md`, with its conclusion; its test runs wait for the release run. Not pushed, not tagged. | The full suite at cf295446 (2026-12-05) found tests the items changed (RT15, IAC10, the catalogue test, DB3); fixed in 049354cf and eaaa88a6, and those files pass 704 of 704 on the box at eaaa88a6. Its other failures are the box's Claude Code (three M3 files), M4c (waiting on E1) and RB3 test 8 (the README at the tag). Waiting for the owner: a second full suite, then the README at v1.8.0 and the tag. |
 | `agentlab` | `7219ba50`, 2026-11-04 | The Agent Lab demo: P1 and P3 done, P2 step 1 (the gateway adapter's design note). Not deployed. Pushed to GitHub on 2026-11-09 for safekeeping. | Waiting for the owner: P2, P4 and P5. |
 
 The other old branches were settled on 2026-11-09 (`docs/history/decisions-process.md`). Each tip is kept as a tag `archive/<branch>`, pushed to GitHub. `aside-measure-verdicts`, `cleanup`, `archlens` and `public-ready` were deleted; `proposal-extensions` and `v1.4` are merged into `main`. Every local branch merged into `main` was deleted on 2026-11-10, except seven still checked out in sibling worktrees (`poly-demo`, `poly-m4`, `poly-pii`, `poly-ext`, `poly-risk`, `poly-v14`, and `poly-lab` for `agentlab`); removing those worktrees is the owner's call, since `poly-lab` holds uncommitted changes.
@@ -33,6 +33,7 @@ The other old branches were settled on 2026-11-09 (`docs/history/decisions-proce
 | S595: what a machine holds is narrowed by the spawns that start it, not by its ancestors, so a grant that a spawn with no grants in between makes ineffective checks CLEAN (the runtime denies it). | `docs/history/decisions-v1.8.md`, S595 amendment 1 | Waiting for the owner: keep as specified, or make holds follow ancestors (a later release). |
 | A configuration's `leads to` over a detached group counts a member never created as a counterexample; `eventually` does not (PS13.6 as built, poly-ref `config.ts`). Met by S594's writer, who narrowed its antecedents. | `test/fixtures/s594/session.poly`, commit `b86b357f` | A finding to write, then the owner's call; outside v1.8. |
 | Polywatch, outside v1.8's scope: an approval inside a report's period whose escalation is before it is not credited to the item (S586's report). | `packages/poly-check/src/report.ts` | A finding to write, then the owner's call. |
+| RT15 keeps a local copy of the project branch of `recordPolicy` (its fixture returns a hash, not the report). | `test/after/s586-untagged-bytes.test.mjs`, eaaa88a6 | Waiting for the owner: return the report from `test/fixtures/s586/untagged-policies.mjs` and drop the copy, or keep it. |
 | RB3 test 8 of `test/s588-refund-twice.test.mjs` fails on `v1.8`: the README's status line names v1.7.0, and the newest release notes in `docs/` are v1.8's draft. | `README.md` | Resolved at the tag: the README names v1.8.0. |
 | `poly journal verify` writes to a kept store. | seen while reading the kept stores of `docs/examples/risk-report/` | A finding to write, then the owner's call on whether a verify may write. |
 | The demo baseline's kept runs (TypeScript and poly arms on one prompt) are not made. | `demo/baseline/README.md` | Waiting for the owner, an action: the kept runs, in the owner's own terminal (the README says how). |
