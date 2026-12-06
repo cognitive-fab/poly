@@ -43,6 +43,17 @@ A model may answer "I cannot decide", and a decision may say so in its type, so 
 - **Tested.** With the files the change touches (the language and both surfaces, the decisions, budgets and routes, the intent machine and its conformance, translation validation and the toolchain faults, the evidence scripts, the risk report and S592's files), 1,278 of 1,279 pass on the AMD box at `82d3ea3a`, one skipped by its own condition and none failed. `poly check` gives the verdicts it gave before on hello, refunds, refunds-unguarded, airline-desk and pii-guard.
 - **Ruled by the owner.** A call is counted by its final outcome: one that abstains and is denied at its timeout has no allow in its scope.
 
+## A stop that reaches child machines (S594, PS7.5a, PT6.4)
+
+Stopping a machine stops the machines it started, and the journal says whether each stop took effect.
+
+- **The language.** A detached spawn may wire a stop: `spawn detached M as k -> C(args) on parent terminal -> A`. `A` takes `(reason: string check { "parent-terminal" })` or nothing, and has a handler. Detached families stay unsupported (S60).
+- **The check.** `PL5106 STOP_WITHOUT_EFFECT`, a finding: a stop that, in a reachable state that is not terminal, is rejected or leaves the child active, with the path to that state and the stop as its witness. In a configuration, the parent's terminal step sends the stop as a message.
+- **At run time.** When an instance stops, the runtime sends each wired stop to its active child under the action id `stop:<P>`, whatever the child is doing, and a child it stops stops its own. Each stop is recorded on the parent's run after the child's step: `stopped`, `refused` (with the reason), `not-terminal` or `already-terminal`. An attached child's parent-terminal cancel is recorded the same way. An effect or a decision in flight is not cancelled; its late completion is refused as a step of a terminal instance.
+- **What does not change.** A spawn that wires no stop, and a store made before v1.8: its runs that ended before are marked done, so nothing is sent or recorded for them.
+- **Commits.** Specification `ea9b7251`, amendment `e403ed99`; the writer's tests `b3b66dc5`, `d52e1af1`, `b86b357f`; code `c114d0a8`.
+- **Tested.** The writer's tests pass, 17 of 17. With the 117 files the change touches (children, detached spawns and configurations, channels, the runtime and its journal, the toolchain faults, the decisions and budgets, and S592's and S593's files), 1,947 of 1,953 pass on the AMD box at `b86b357f`, 2 skipped, 3 to-do, and 1 failed: RB3 test 8 of `test/s588-refund-twice.test.mjs`, which holds the README's status line to the newest release with notes in `docs/`. This draft is that file, so the README names v1.8.0 when it is tagged.
+
 ## The test runs on v1.8.0
 
 To be filled in from the release run on the AMD box.
