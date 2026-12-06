@@ -68,7 +68,15 @@ A child machine starts with no more than its parent may do, and its model calls 
 
 ## The test runs on v1.8.0
 
-To be filled in from the release run on the AMD box.
+The release run is the second full suite on the AMD box, at `cd2cde80`, the head of `v1.8` (2026-12-06). A first run at `cf295446` found tests the five items changed and no item's touched set had run (RT15, IAC10, the catalogue test of `poly-lang`, DB3); they were brought to the specification in `049354cf` and `eaaa88a6`, and the review of S591 followed in `96c6769b` (`docs/history/decisions-v1.8.md`).
+
+- **The main group:** 4,736 tests, 4,718 pass, 3 fail, 11 skipped, 4 to-do (`M4c` and its siblings, waiting on E1). No failure is v1.8's.
+  - S116 of `test/m3-environment.test.mjs` holds that the machine is the one the M3 freeze was taken on, Claude Code 2.1.287; the box has 2.1.19, as for v1.7.0.
+  - DB10.8 of `test/demo-baseline-toolchain.test.mjs` found a temporary folder of the smoke test still present under the parallel load, as on the v1.7.0 run: `test/demo-baseline-runtime.test.mjs` runs the smoke test at the same time. Run alone on the box at `eaaa88a6`, the file passes.
+  - RB3 test 8 of `test/s588-refund-twice.test.mjs` holds the README's status line to the newest release with notes in `docs/`; it passes once the README names v1.8.0.
+- **The serial after group:** 207 tests, 204 pass, 2 fail, 1 skipped. No failure is v1.8's.
+  - The skip is PG12, pii-guard's real adapter: edgepii is not installed on the box.
+  - `test/after/account-independence.test.mjs` and `test/after/m3-isolation.test.mjs` run the claude CLI, and fail with the box's 2.1.19 for the reason S116 does, as for v1.7.0.
 
 ## Known limits
 
