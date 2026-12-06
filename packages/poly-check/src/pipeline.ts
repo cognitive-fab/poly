@@ -1244,7 +1244,8 @@ function attachProperties(report: CheckReport, module: Module): void {
     if (own) return own;
     const last = name.slice(name.lastIndexOf('.') + 1);
     const home = name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : null;
-    const modules = home ? program.filter((m) => m.name === home || m.name.endsWith('.' + home)) : program;
+    const exact = home ? program.filter((m) => m.name === home) : [];
+    const modules = home ? (exact.length ? exact : program.filter((m) => m.name.endsWith('.' + home))) : program;
     return modules.flatMap(decls).find((d) => d.name === last);
   };
   for (const m of report.machines) m.properties = machineProperties(machineNamed(m.machine), m);

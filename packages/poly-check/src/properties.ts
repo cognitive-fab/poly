@@ -13,6 +13,8 @@ interface Unit {
   notRun: { property: string; reason: string }[];
   stages: { stage: string; status: 'ran' | 'not-run'; verdict?: string; reason?: string }[];
   ruledOut?: { property: string }[];
+  /** PS5.2a, PS15.5: the instance never statements a configuration checked on its global steps, its expansion's included. */
+  nevers?: { instance: string; property: string }[];
 }
 
 /** The stage of a machine that checks each kind (PT12.2's stages). */
@@ -31,6 +33,8 @@ function outcomeOf(unit: Unit, name: string, stage: string, absent: string): Pic
   if (s.status === 'not-run') return { outcome: 'not-run', reason: s.reason ?? `the ${stage} stage did not run` };
   // A stage that stopped at its bound did not run to the end (PL3901): no violation was found, and none is claimed.
   if (s.verdict === 'INCONCLUSIVE') return { outcome: 'not-run', reason: `the ${stage} stage did not run to the end` };
+  // No silent clean (review of S591): a stage that ended REFUSED or ERROR checked nothing to the end either.
+  if (s.verdict === 'REFUSED' || s.verdict === 'ERROR') return { outcome: 'not-run', reason: `the ${stage} stage ended ${s.verdict}` };
   return { outcome: 'held' };
 }
 
@@ -49,12 +53,17 @@ export function machineProperties(decl: A.Machine | undefined, unit: Unit): Prop
 
 /** A configuration's own properties in the order of its source, then each instance's never statements (PT12.3a). */
 export function configurationProperties(decl: A.Configuration | undefined, unit: Unit, machineNamed: (path: string[]) => A.Machine | undefined): PropertyEntry[] {
-  if (!decl) return [];
   const out: PropertyEntry[] = [];
+  // The never statements the configuration checked, as its exploration names them: a channel's configuration and the
+  // conversations PS15.5 adds to a declared one included, and those left to another configuration not (review of S591).
+  const instanceNevers = (): PropertyEntry[] => [...new Set((unit.nevers ?? []).map((n) => `${n.instance}.${n.property}`))]
+    .map((name) => ({ name, kind: 'never' as const, ...outcomeOf(unit, name, 'configuration', 'no configuration stage checked it') }));
+  if (!decl) return unit.nevers ? instanceNevers() : [];
   for (const p of decl.properties) {
     const kind: PropertyKind = p.kind === 'Liveness' ? 'liveness' : p.form;
     out.push({ name: p.name, kind, ...outcomeOf(unit, p.name, 'configuration', 'no configuration stage checked it') });
   }
+  if (unit.nevers) return [...out, ...instanceNevers()];
   for (const inst of decl.instances) {
     const m = machineNamed(inst.machine);
     if (!m) continue;
