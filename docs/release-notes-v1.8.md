@@ -1,6 +1,6 @@
 # poly v1.8.0 · Release notes (what the agent harnesses needed first)
 
-Not tagged. This document is the draft, updated as each item lands; the tag waits for the owner and the release run.
+Tagged v1.8.0 on 2026-12-06, after the release run on the AMD box.
 
 ## What v1.8.0 is
 
