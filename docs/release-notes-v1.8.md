@@ -54,6 +54,18 @@ Stopping a machine stops the machines it started, and the journal says whether e
 - **Commits.** Specification `ea9b7251`, amendment `e403ed99`; the writer's tests `b3b66dc5`, `d52e1af1`, `b86b357f`; code `c114d0a8`.
 - **Tested.** The writer's tests pass, 17 of 17. With the 117 files the change touches (children, detached spawns and configurations, channels, the runtime and its journal, the toolchain faults, the decisions and budgets, and S592's and S593's files), 1,947 of 1,953 pass on the AMD box at `b86b357f`, 2 skipped, 3 to-do, and 1 failed: RB3 test 8 of `test/s588-refund-twice.test.mjs`, which holds the README's status line to the newest release with notes in `docs/`. This draft is that file, so the README names v1.8.0 when it is tagged.
 
+## Narrowed grants at spawn (S595, PS8.9a, PS18.4b, PT6.4)
+
+A child machine starts with no more than its parent may do, and its model calls count against its parent's budget.
+
+- **The language.** `spawn detached M as k -> C(args) with grants { "k1", … } [budget b cap <currency> <amount>]`, beside an `on parent terminal` stop; in the embedded surface, `grants` and `budget` in `spawn`'s options. A grant is an effect kind, or `decision.<d>`.
+- **The check.** `PL6848 GRANTS_WIDENED`, refused: a spawn that grants a kind its parent does not hold. A machine holds its own effects' and decisions' kinds, narrowed by the grants it is started with. `PL1201`, `PL1001` and `PL6844` for a malformed clause, an unknown budget or another currency.
+- **At run time.** The grants are a mandate scope narrowed along the spawn chain: a proposal outside them is denied `outside-mandate` (its verdict records `gateDecision: "grants"`) before the budget and any policy, so it reserves nothing. A spawn budget adds the address `budget:b:spawn:<child>`, and the child's calls, and its descendants', count against it and against the parent's cap per run.
+- **A v1.7 defect, fixed.** When two machines declared a decision of one name, one under a budget and one without, a call of the budgeted one could be released with no cost: the runtime read the budget of the first machine declaring the kind. Each call now reads its own machine's budget (PS18.4a).
+- **What does not change.** A spawn with no `with grants`: nothing is narrowed and no new address is reserved.
+- **Commits.** Specification `64ca59d0`, amendment `a82e1890`; the writer's tests `646e1e97`, `5c82cad7`; code `a98805e9`.
+- **Tested.** The writer's tests pass, 19 of 19. With the 120 files the change touches (S594's set, S595's file, the mandates of PD6 and the work-order budgets), 1,991 of 1,997 pass on the AMD box at `a98805e9`, 2 skipped, 3 to-do, and 1 failed: RB3 test 8, the README status line, as for S594.
+
 ## The test runs on v1.8.0
 
 To be filled in from the release run on the AMD box.
@@ -64,13 +76,15 @@ The limits of v1.7.0 hold (`docs/release-notes-v1.7.md`).
 
 ## Conclusion
 
-To be written when the five items have landed.
+The five items the harnesses needed first have landed, each as rule 7a orders it: a verdict names every property it checked; an approved call is one decision, and a call is counted by its final outcome; a model may abstain, typed, and a person decides what follows; a stop reaches the machines a parent started, and the journal says whether each took effect; and a child starts with no more than its parent may do, its model calls counted against its parent's budget. No program written for v1.7 changes its verdict or its behaviour. The release run on the AMD box, at the owner's word, fills in the test runs above, and the README names v1.8.0 at the tag.
 
 ## Glossary
 
 - **Property:** a rule a program states about its behaviour, checked by `poly check`: an invariant, a step, reject, path or compose property, a `never` statement, or a liveness property.
 - **Outcome:** what the check found for one property: held, a finding, vacuous, not run, or ruled out.
 - **Abstention:** a decision's answer that it cannot decide, typed as the decision's `abstained` outcome and sent to a person. It is not the `abstain` of the Polyx advisor, which declines to advise and decides nothing.
+- **Grant:** an effect kind a spawn lets its child propose; the child's allowed kinds are the grants of every spawn above it, intersected.
+- **Stop:** the action a detached spawn wires for its child, sent when the parent reaches a terminal state.
 - **Decision:** the gate's answer on one call, whatever path it takes: allowed or denied at once, or escalated, then approved and decided again, timed out, or still open.
 - **History:** the earlier decision events of a call, carried by each later gate event of the same call.
 - **Rule 7a:** the order of work: the specification first, then tests by someone who has read only it, then the code.
