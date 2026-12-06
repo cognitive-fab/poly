@@ -75,6 +75,7 @@ test('the real worker refuses to revive a dead intent after polyrun\'s DLQ retry
 });
 
 test('a worker source that names an action the machine does not have is PL2401', async () => {
-  assert.deepEqual(workerActions(readFileSync(WORKER_SOURCE, 'utf8')), ['Approve', 'EscalationTimeout', 'GateAllow', 'GateDeny', 'GateEscalate', 'HandlerFailed', 'HandlerFailedPermanent', 'HandlerOk', 'Propose', 'Recheck', 'SettleFailed', 'SettleOk', 'Start', 'WindowLapsed']);
+  // S593 (PT9.7 rule 6): the worker takes Abstain when a decision's provider abstains.
+  assert.deepEqual(workerActions(readFileSync(WORKER_SOURCE, 'utf8')), ['Abstain', 'Approve', 'EscalationTimeout', 'GateAllow', 'GateDeny', 'GateEscalate', 'HandlerFailed', 'HandlerFailedPermanent', 'HandlerOk', 'Propose', 'Recheck', 'SettleFailed', 'SettleOk', 'Start', 'WindowLapsed']);
   assert.deepEqual(workerActions("await this.transition(row, 'Retry')"), ['Retry']);
 });

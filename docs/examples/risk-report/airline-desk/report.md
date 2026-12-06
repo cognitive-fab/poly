@@ -42,7 +42,7 @@ An allow names no rule, so allows are counted per scope and no item is credited 
 
 | Scope | Allowed |
 |---|---|
-| airline_desk | 5 |
+| airline_desk | 3 |
 
 Outcomes possibly executed and unknown (PS23):
 - exhausted: intent `9240e125ba071d89366d9a420bc582e5` (airline.certificate), run cert-small; no resolution recorded

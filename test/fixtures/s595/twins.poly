@@ -1,0 +1,80 @@
+// S595 amendment 1 (PS18.4a): two machines declare a decision of one name, `draft`, one with no budget and one under
+// `session`. Each call reads the budget of its own instance's machine. On the tree before S595 the runtime took the
+// kind's budget from the first machine that declares it, so a call of the costed draft was answered but released,
+// with no cost (measured on 9f43dc5b). The plain machine is written first, and its name sorts first, so either order
+// a build may take puts it first. A parent that grants a decision it declares meets this shape.
+module s595twins
+
+enum Phase { New, Writing, Written, Unwritten }
+enum Tone { Plain, Warm, Other }
+
+machine Plain {
+  state {
+    phase : Phase = New
+  }
+  terminal phase in { Written, Unwritten }
+
+  action Requested(text: string check { "draft a reply" })
+  action Wrote(tone: Tone, conf: Conf, margin: Conf)
+  action NotWritten()
+
+  on Requested(text) {
+    require phase == New else reject "not-new"
+    phase' = Writing
+    decide draft(text)
+  }
+  on Wrote(tone, conf, margin) {
+    require phase == Writing else reject "not-writing"
+    phase' = Written
+  }
+  on NotWritten {
+    require phase == Writing else reject "not-writing"
+    phase' = Unwritten
+  }
+
+  decision draft(text: string) -> Tone {
+    provider "flash"
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Wrote(tone: r.answer, conf: r.conf, margin: r.margin)
+    failed -> NotWritten()
+  }
+}
+
+machine Writer {
+  state {
+    phase : Phase = New
+  }
+  terminal phase in { Written, Unwritten }
+
+  action Requested(text: string check { "draft a reply" })
+  action Wrote(tone: Tone, conf: Conf, margin: Conf)
+  action NotWritten()
+
+  on Requested(text) {
+    require phase == New else reject "not-new"
+    phase' = Writing
+    decide draft(text)
+  }
+  on Wrote(tone, conf, margin) {
+    require phase == Writing else reject "not-writing"
+    phase' = Written
+  }
+  on NotWritten {
+    require phase == Writing else reject "not-writing"
+    phase' = Unwritten
+  }
+
+  decision draft(text: string) -> Tone {
+    provider "flash"
+    prices "prices/flash.json" max input tokens 2000 max tokens 4000 budget session
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Wrote(tone: r.answer, conf: r.conf, margin: r.margin)
+    failed -> NotWritten()
+  }
+}
+
+budget session {
+  cap usd 0.004 per run
+}

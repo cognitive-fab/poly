@@ -33,14 +33,32 @@ async function check(name, source) {
   const cfg = JSON.parse(readFileSync(join(dir, 'poly.json'), 'utf8'));
   writeFileSync(join(dir, 'poly.json'), JSON.stringify({ ...cfg, credentials: { gmail_draft: { store: 'kms' }, gmail_read: { store: 'kms' } } }, null, 2));
   await signPolicies(dir);
-  return JSON.stringify(await checkProject(dir));
+  return checkProject(dir);
+}
+
+// PT12.3a (S591): a verdict lists every property it checked by name, whatever its outcome, so the invariant's name is in
+// the report of the inbox that holds it too. These read its entry, and the report without the listing.
+const UNIT_KEYS = ['machines', 'configurations', 'policies'];
+/** The invariant's entries in the listing, across every module's machines. */
+const listed = (r) => (r.files ?? [r]).flatMap((f) => f.machines ?? []).flatMap((m) => m.properties ?? []).filter((p) => p.name === 'draft-created-once');
+/** The report as JSON with S591's `properties` removed from each machine, configuration and scope, and nowhere else. */
+function unlisted(r) {
+  const c = JSON.parse(JSON.stringify(r));
+  for (const f of c.files ?? [c]) for (const k of UNIT_KEYS) for (const e of f[k] ?? []) delete e.properties;
+  return JSON.stringify(c);
 }
 
 test('IAC10: the fixed inbox holds the invariant, and an inbox that takes a created to-do back to Drafted violates it with a witness', { timeout: 3_600_000 }, async () => {
-  const held = await check('ex-inbox-invariant-holds', withInvariant(SOURCE));
-  assert.ok(!held.includes('draft-created-once'), 'the invariant is not reported violated');
+  const heldReport = await check('ex-inbox-invariant-holds', withInvariant(SOURCE));
+  const held = JSON.stringify(heldReport);
+  assert.deepEqual(listed(heldReport).map((p) => [p.kind, p.outcome]), [['invariant', 'held']], `PT12.3a: the invariant is listed once, held: ${JSON.stringify(listed(heldReport))}`);
+  assert.ok(!unlisted(heldReport).includes('draft-created-once'), 'the invariant is not reported violated: no finding, diagnostic or witness names it');
   assert.match(held, /"verdict":"CLEAN"|CLEAN/, 'the control: the fixed inbox with the invariant checks CLEAN');
-  const broken = await check('ex-inbox-invariant-broken', withInvariant(SOURCE.replace(/\r\n/g, '\n').replace('  on Finish {', REOPEN.replace(/\r\n/g, '\n') + '  on Finish {').split('\n').join(NL)));
+  const brokenReport = await check('ex-inbox-invariant-broken', withInvariant(SOURCE.replace(/\r\n/g, '\n').replace('  on Finish {', REOPEN.replace(/\r\n/g, '\n') + '  on Finish {').split('\n').join(NL)));
+  const broken = JSON.stringify(brokenReport);
   assert.ok(broken.includes('draft-created-once'), 'the mutation violates the invariant');
   assert.ok(broken.includes('Reopen'), 'the witness names the step that undoes it');
+  // Since S591 the name is in the listing whatever the outcome, so the line above no longer says it is violated alone.
+  assert.deepEqual(listed(brokenReport).map((p) => [p.kind, p.outcome, p.code]), [['invariant', 'finding', 'PL3001']], `PT12.3a: the invariant is listed once, a finding with PL3001 INVARIANT_REACHABLE: ${JSON.stringify(listed(brokenReport))}`);
+  assert.ok(unlisted(brokenReport).includes('draft-created-once'), 'the mutation violates the invariant: a finding names it, not only the listing');
 });

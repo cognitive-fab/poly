@@ -64,6 +64,10 @@ export class CommandUsageError extends Error {}
 const str = (description: string): Schema => ({ type: 'string', description });
 const obj = (properties: Record<string, Schema>, required: string[] = [], description?: string): Schema => ({ type: 'object', properties, required, ...(description ? { description } : {}) });
 const DIAGNOSTIC: Schema = obj({ schema: str('poly.diagnostic/1'), code: str('PLxxxx'), name: str('the code\'s name'), severity: str('error, finding, warning or note'), message: str('the diagnostic in words'), at: { type: 'object', description: 'where: module, machine, node, line, col' } }, ['code', 'severity', 'message']);
+// PT12.3a (S591): a property a verdict checked, by name, kind and outcome; code for a finding, reason when not run.
+const PROPERTY: Schema = obj({ name: str('the property, as declared; <instance>.<never> in a configuration, <policy>.<never> in a scope'), kind: { type: 'string', enum: ['invariant', 'step', 'reject', 'path', 'compose', 'never', 'liveness', 'policy-never'] }, outcome: { type: 'string', enum: ['held', 'finding', 'vacuous', 'not-run', 'ruled-out'] }, code: str('the code of its first finding'), reason: str('why it was not run') }, ['name', 'kind', 'outcome']);
+const PROPERTIES: Schema = { type: 'array', items: PROPERTY, description: 'every property it checked, in the order of the source (PT12.3a, S591)' };
+const STAGES: Schema = { type: 'array', items: obj({ stage: str('the stage'), status: { type: 'string', enum: ['ran', 'not-run'] } }, ['stage', 'status']) };
 const FILE_REPORT: Schema = obj({
   file: str('the source file'),
   module: { type: ['string', 'null'], description: 'the module name, or null when it did not parse' },
@@ -71,7 +75,9 @@ const FILE_REPORT: Schema = obj({
   verdict: { type: 'string', enum: ['CLEAN', 'FINDINGS', 'REFUSED', 'UNDERPOWERED', 'INCONCLUSIVE', 'NONDETERMINISM', 'ERROR'] },
   exit: { type: 'integer' },
   diagnostics: { type: 'array', items: DIAGNOSTIC },
-  machines: { type: 'array', items: obj({ machine: str('the machine'), stages: { type: 'array', items: obj({ stage: str('the stage'), status: { type: 'string', enum: ['ran', 'not-run'] } }, ['stage', 'status']) }, diagnostics: { type: 'array', items: DIAGNOSTIC } }, ['machine', 'stages', 'diagnostics']) },
+  machines: { type: 'array', items: obj({ machine: str('the machine'), stages: STAGES, diagnostics: { type: 'array', items: DIAGNOSTIC }, properties: PROPERTIES }, ['machine', 'stages', 'diagnostics']) },
+  configurations: { type: 'array', items: obj({ configuration: str('the configuration'), stages: STAGES, diagnostics: { type: 'array', items: DIAGNOSTIC }, properties: PROPERTIES }, ['configuration', 'stages', 'diagnostics']) },
+  policies: { type: 'array', items: obj({ scope: str('the trust scope'), policies: { type: 'array', items: { type: 'string' } }, stages: STAGES, diagnostics: { type: 'array', items: DIAGNOSTIC }, properties: PROPERTIES }, ['scope', 'stages', 'diagnostics']) },
 }, ['file', 'module', 'verdict', 'exit', 'diagnostics', 'machines'], 'one module\'s check report (PT12.3)');
 
 // Every diagnostic in the JSON form carries its schema, poly.diagnostic/1 (PT12.1).

@@ -1308,8 +1308,8 @@ class Parser {
     return this.node<A.EffectDecl>(start, { kind: 'EffectDecl', name, params, items }, true);
   }
 
-  /** `ok -> A(args)`, `ok(r) -> A(p: r.x)` (PD1.2g, S79), `failed -> …`, `exhausted -> …`. */
-  private outcome(start: Token, w: 'ok' | 'failed' | 'exhausted'): A.EffOutcomeItem {
+  /** `ok -> A(args)`, `ok(r) -> A(p: r.x)` (PD1.2g, S79), `failed -> …`, `exhausted -> …`, a decision's `abstained -> …` (S593). */
+  private outcome(start: Token, w: 'ok' | 'failed' | 'exhausted' | 'abstained'): A.EffOutcomeItem {
     let bind: string | undefined;
     if (w === 'ok' && this.atPunct('(')) { this.next(); bind = this.ident('the name of the result'); this.expect(')'); }
     this.expect('->');
@@ -1369,8 +1369,8 @@ class Parser {
           if (this.at('budget')) { this.next(); budget = this.ident('a budget name'); }
         } else budget = this.ident('a budget name');
         items.push(this.effItem(is, { kind: 'DecBudget', budget, prices, maxInputTokens, maxTokens }) as unknown as A.DecisionItem);
-      } else if (w === 'ok' || w === 'failed' || w === 'exhausted') items.push(this.outcome(is, w));
-      else this.fail('expected provider, route, prices, labels, timeout, band, cites, ok or failed', is);
+      } else if (w === 'ok' || w === 'failed' || w === 'exhausted' || w === 'abstained') items.push(this.outcome(is, w));
+      else this.fail('expected provider, route, prices, labels, timeout, band, cites, ok, failed or abstained', is);
     }
     this.next();
     return this.node<A.Decision>(start, { kind: 'Decision', name, params, result, items }, true);
@@ -1561,6 +1561,36 @@ class Parser {
             this.next(); this.next(); this.expect('terminal'); this.expect('->');
             base.extra.push('parent-terminal', this.ident());
           }
+        } else if (this.at('on') && this.at('parent', 1)) {
+          // PT2's second ChildWiring form (S594): a detached spawn's stop alone; the checker refuses it on an attached spawn.
+          this.next(); this.next(); this.expect('terminal'); this.expect('->');
+          base.extra.push('parent-terminal', this.ident());
+        }
+        // PT2's Grants (S595): `with grants { "k1", … } [budget b cap <currency> <amount>]`; an empty set parses (PL1201).
+        if (this.at('with') && this.at('grants', 1)) {
+          this.next(); this.next(); this.expect('{');
+          const kinds: string[] = [];
+          while (!this.atPunct('}')) {
+            kinds.push(this.str('an effect kind'));
+            if (!this.atPunct('}')) this.expect(',');
+          }
+          this.next();
+          let budget: { name: string; currency: string; amount: number } | null = null;
+          if (this.at('budget')) {
+            this.next();
+            const name = this.ident('a budget name');
+            this.word('cap');
+            const currency = this.ident('a currency');
+            const tok = this.peek();
+            if (tok.kind !== 'int' && tok.kind !== 'decimal') this.fail('expected an amount such as 0.50');
+            this.next();
+            // PS18.3: the amount in micro-units, exactly, as a budget's cap is read.
+            const [whole, frac = ''] = tok.text.split('.');
+            const amount = Number(whole) * 1_000_000 + Number(frac.padEnd(6, '0'));
+            if (!Number.isSafeInteger(amount)) this.fail(`the amount ${tok.text} is out of range`, tok);
+            budget = { name, currency, amount };
+          }
+          base.grants = { kinds, budget };
         }
         break;
       case 'send':

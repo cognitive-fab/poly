@@ -133,6 +133,9 @@ export class InputOutsideType extends Error {
 
 const SCHEMA_REJECTION = "Invalid proposal for intent '";
 
+/** PT9.2, S592: the gate verdict outcomes that are decision events. */
+const DECISION_OUTCOMES = new Set(['escalated', 'approved', 'allowed', 'rechecked', 'denied']);
+
 /** Review B2, K10: a decision's completion with no decision record held for it; its commit is refused. */
 export class DecisionWithoutRecord extends Error {
   constructor(message: string) { super(message); this.name = 'DecisionWithoutRecord'; }
@@ -167,10 +170,16 @@ export class LedgerStore extends Store {
       const t = this.db.prepare('SELECT run, seq FROM poly_timer_cause WHERE timer_id = ?').get(timer[1]) as { run: string; seq: number } | undefined;
       return t && t.run === row.instanceId ? t : null;
     }
-    const completion = /^(.+):(done|failed|exhausted|send-denied)$/.exec(row.actionId);
+    const completion = /^(.+):(done|failed|exhausted|send-denied|abstained)$/.exec(row.actionId);
     if (completion) {
       const o = this.db.prepare('SELECT instance_id, seq FROM pr_outbox WHERE intent_id = ?').get(completion[1]) as { instance_id: string; seq: number } | undefined;
       return o && o.instance_id === row.instanceId ? { run: o.instance_id, seq: o.seq } : null;
+    }
+    // PS7.5a (S594): a stop is caused by its parent's terminal step, the parent's last.
+    const stop = /^stop:(.+)$/.exec(row.actionId);
+    if (stop && row.instanceId.startsWith(`${stop[1]}/`)) {
+      const last = this.db.prepare('SELECT MAX(seq) AS seq FROM pr_journal WHERE instance_id = ?').get(stop[1]) as { seq: number | null } | undefined;
+      return last?.seq !== null && last?.seq !== undefined ? { run: stop[1], seq: last.seq } : null;
     }
     // A delivered message's action id is its intent id; the message must be addressed to this instance with this action.
     const m = this.db.prepare("SELECT instance_id, seq, payload FROM pr_outbox WHERE intent_id = ? AND kind = 'sendTo'").get(row.actionId) as { instance_id: string; seq: number; payload: string } | undefined;
@@ -209,6 +218,12 @@ export class LedgerStore extends Store {
   override initSync(): this {
     super.initSync();
     this.db.exec(LEDGER_SCHEMA);
+    // PS7.5a (S594): the parents whose wired children are all stopped and recorded. A store made before v1.8 gets the
+    // table with its terminal instances already in it, so no stop is sent or recorded for a run that ended before.
+    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'poly_stopped'").get()) {
+      this.db.exec('CREATE TABLE poly_stopped (parent TEXT PRIMARY KEY)');
+      this.db.exec("INSERT INTO poly_stopped (parent) SELECT instance_id FROM pr_instance WHERE status = 'terminal'");
+    }
     // PS17.4: the content store's taint metadata and the item sets retrievals return (M10).
     this.db.exec(MEMORY_SCHEMA);
     initJournalTables(this);
@@ -284,6 +299,22 @@ export class LedgerStore extends Store {
     return event;
   }
 
+  /**
+   * PT9.2, S592 amendment 1: a call's earlier decision events in order, carried by every gate event of the call after its
+   * first. The decision events are the gate verdicts escalated, approved, allowed, rechecked and denied; a settle, a held
+   * proposal and a late engine answer are not. `at` is the event's journal time and `reason` exactly as it was recorded.
+   */
+  decisionHistory(run: string, intent: string): Record<string, unknown>[] {
+    const out: Record<string, unknown>[] = [];
+    for (const r of this.db.prepare("SELECT event FROM poly_ledger WHERE run = ? AND kind = 'verdict' ORDER BY seq").all(run) as { event: string }[]) {
+      const e = JSON.parse(r.event);
+      const b = e.body;
+      if (b?.stage !== 'gate' || b.intent !== intent || !DECISION_OUTCOMES.has(b.outcome)) continue;
+      out.push({ outcome: b.outcome, at: e.at, ...(b.outcome === 'approved' ? { by: b.by } : b.outcome === 'allowed' ? {} : { reason: b.reason }) });
+    }
+    return out;
+  }
+
   /** Every journal row, with its `step` event (and the events the worker set for it) in the same transaction. */
   override async insertJournal(row: InsertJournal): Promise<unknown> {
     if (row.stepKind === 'rejected' && typeof row.rejectReason === 'string' && row.rejectReason.startsWith(`${SCHEMA_REJECTION}${row.action}'`)) {
@@ -298,7 +329,7 @@ export class LedgerStore extends Store {
     if (this.decisionCompletions) {
       const machine = this.db.prepare('SELECT machine_id FROM pr_instance WHERE instance_id = ?').get(row.instanceId)?.machine_id as string | undefined;
       if (machine && this.decisionCompletions(machine).has(row.action)) {
-        const m = /^(.+):(done|failed|exhausted)$/.exec(row.actionId);
+        const m = /^(.+):(done|failed|exhausted|abstained)$/.exec(row.actionId);
         const intent = m ? this.db.prepare('SELECT kind FROM pr_outbox WHERE intent_id = ? AND instance_id = ?').get(m[1], row.instanceId) : null;
         // PS17.4: and a retrieval's, which only the runtime runs; an envelope retrieval's too (PS17.2, S459).
         const byWorker = typeof intent?.kind === 'string' && (intent.kind.startsWith('decision.') || /^source\.[^.]+\.(retrieve|envelope)$/.test(intent.kind));

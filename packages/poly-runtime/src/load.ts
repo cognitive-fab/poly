@@ -249,6 +249,11 @@ export function verifyBuild(buildDir: string, certificatePath: string, trust: Re
     // S140: each action's type, as the certified contract states it; a type the runtime cannot read refuses the load.
     let types: Map<string, [string, TypeNode][]>;
     try { types = actionTypes(JSON.parse((bytes.get(`${m.dir}/contract.json`) ?? Buffer.from('{}')).toString('utf8'))); } catch (e) { throw new LoadError(`${m.id}: the contract states a type the runtime cannot read: ${(e as Error).message}`); }
+    // S593, PT9.2: the kernel checks that the three hooks it knows name actions of the machine; onAbstain is the runtime's.
+    for (const [kind, entry] of Object.entries(manifest?.effects ?? {})) {
+      const a = entry?.onAbstain?.action;
+      if (a !== undefined && !types.has(a)) throw new LoadError(`${m.id} ${kind}: onAbstain names the action '${a}', which the machine does not export (PT9.2, S593)`);
+    }
     machines.push({
       id: m.id,
       types,

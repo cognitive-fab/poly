@@ -1,0 +1,107 @@
+// S592 (PT9.2, PT34.4): the desk of test/s592-one-decision.test.mjs. Note, Wire and Refund each emit one effect kind,
+// copied from test/fixtures/s586/riskdesk.poly's shapes. Till is a service machine (a singleton, finding 35) with no
+// effect, so the test can freeze it while a refund waits for a person: the refund's re-proposal then reads the frozen
+// till and an item denies it, which gives a deny of an approved re-proposal by an item (PT34.4, S592).
+module s592desk
+
+enum Phase { Idle, Working, Done, Failed }
+enum TillState { Open, Frozen }
+
+machine Note {
+  state { phase : Phase = Idle }
+  terminal phase in { Done, Failed }
+  action Go()
+  action Worked()
+  action Gave()
+  on Go {
+    require phase == Idle else reject "started"
+    phase' = Working
+    emit write(1)
+  }
+  on Worked {
+    require phase == Working else reject "not-working"
+    phase' = Done
+  }
+  on Gave {
+    require phase == Working else reject "not-working"
+    phase' = Failed
+  }
+  effect write(n: 0..1) {
+    kind "s592.note"
+    labels { exec }
+    class compensable
+    retry { attempts 3, base 10ms, timeout 1s }
+    ok -> Worked()
+    failed -> Gave()
+    exhausted -> Gave()
+  }
+}
+
+machine Wire {
+  state { phase : Phase = Idle }
+  terminal phase in { Done, Failed }
+  action Go()
+  action Worked()
+  action Gave()
+  on Go {
+    require phase == Idle else reject "started"
+    phase' = Working
+    emit send(1)
+  }
+  on Worked {
+    require phase == Working else reject "not-working"
+    phase' = Done
+  }
+  on Gave {
+    require phase == Working else reject "not-working"
+    phase' = Failed
+  }
+  effect send(n: 0..1) {
+    kind "s592.wire"
+    labels { exec }
+    class compensable
+    retry { attempts 3, base 10ms, timeout 1s }
+    ok -> Worked()
+    failed -> Gave()
+    exhausted -> Gave()
+  }
+}
+
+machine Refund {
+  state { phase : Phase = Idle }
+  terminal phase in { Done, Failed }
+  action Go()
+  action Worked()
+  action Gave()
+  on Go {
+    require phase == Idle else reject "started"
+    phase' = Working
+    emit pay(1)
+  }
+  on Worked {
+    require phase == Working else reject "not-working"
+    phase' = Done
+  }
+  on Gave {
+    require phase == Working else reject "not-working"
+    phase' = Failed
+  }
+  effect pay(n: 0..1) {
+    kind "s592.refund"
+    labels { exec }
+    class compensable
+    retry { attempts 3, base 10ms, timeout 1s }
+    ok -> Worked()
+    failed -> Gave()
+    exhausted -> Gave()
+  }
+}
+
+service machine Till {
+  state { till : TillState = Open }
+  action Freeze()
+  on Freeze {
+    require till == Open else reject "frozen"
+    till' = Frozen
+  }
+}

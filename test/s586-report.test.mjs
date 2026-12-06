@@ -172,10 +172,14 @@ test('RT10: each row of PT34.4\'s table is counted from the journal: refused, se
   const tone = itemOf(j, 'mit:3.1', 'desk.tone');
   assert.equal(tone?.kind, 'recalled');
   assert.ok(Object.values(tone.counts ?? {}).every((n) => n === 0), JSON.stringify(tone));
-  // Allows are counted per scope, never for an item: the scope's count is the journal's allowed events.
-  const allowed = verdicts(s.db).filter((v) => v.outcome === 'allowed').length;
-  assert.ok(allowed >= 2, `the journal holds allows: ${allowed}`);
-  assert.deepEqual((j.scopes ?? []).map((x) => [x.scope, x.allowed]), [['riskdesk', allowed]]);
+  // Allows are counted per scope, never for an item, and per decision by its final outcome (S592, PT34.4, the owner's
+  // ruling of 2026-12-05): two calls end allowed with no approval, the note n-1 and the note n-2 (its handler then
+  // exhausted). The approved refunds are counted under their item, and the stale run s-1, allowed three times and
+  // rechecked twice, ends denied stale-allow, so it has no allow in its scope. The count is pinned as a literal so that
+  // a wrong rule in the report is caught, not reproduced.
+  const vs = verdicts(s.db);
+  for (const run of [RUNS.allowed, RUNS.exhausted]) assert.ok(ofRun(vs, run).some((v) => v.outcome === 'allowed'), `${run} was allowed: ${JSON.stringify(ofRun(vs, run))}`);
+  assert.deepEqual((j.scopes ?? []).map((x) => [x.scope, x.allowed]), [['riskdesk', 2]]);
   for (const r of j.risks) for (const i of r.items) assert.ok(!Object.hasOwn(i.counts ?? {}, 'allowed'), `no allow is counted for ${i.id}`);
   // Refused by the runtime, with no rule and no risk: the third stale allow. The timeout of an item's escalation is
   // counted under the item only.

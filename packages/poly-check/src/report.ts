@@ -215,7 +215,16 @@ export async function riskReport(input: RiskReportInput): Promise<Record<string,
     const open = new Map<string, { item: string | null }>();
     const sentByItem = new Map<string, string>();
     const allowedIntents = new Set<string>();
+    const abstainedIntents = new Set<string>();
     const kinds = new Map<string, string>();
+    // PT34.4, S592: a scope counts allows per decision. An allow of a call a person approved is the item's, never its
+    // scope's, whatever follows it; a rechecked call allowed again counts once.
+    const personApproved = new Set(r.events.filter((e) => e.kind === 'verdict' && e.body.stage === 'gate' && e.body.outcome === 'approved').map((e) => String(e.body.intent ?? '')));
+    // The owner's ruling (2026-12-05): a call is counted by its final outcome. Its allow is in its scope only when its last
+    // decision event is an allow; one that ends in a denial or in a timeout with no approval has none.
+    const DECISION = new Set(['escalated', 'approved', 'allowed', 'rechecked', 'denied']);
+    const lastDecision = new Map<string, (typeof r.events)[number]>();
+    for (const e of r.events) if (e.kind === 'verdict' && e.body.stage === 'gate' && DECISION.has(String(e.body.outcome))) lastDecision.set(String(e.body.intent ?? ''), e);
     for (const e of r.events) {
       if (e.kind !== 'verdict' || e.body.stage !== 'gate' || !period.holds(e.at)) continue;
       const b = e.body;
@@ -226,7 +235,7 @@ export async function riskReport(input: RiskReportInput): Promise<Record<string,
         case 'allowed': {
           // A module no policy of the certificate governs is an open scope (PT9), and is said to be one.
           const s = scopes.get(r.module) ?? { scope: r.module, allowed: 0, unknownOutcomes: [], ...(r.c.docs.some((d) => d.scope === r.module) ? {} : { open: true as const }) };
-          s.allowed++;
+          if (!personApproved.has(intent) && lastDecision.get(intent) === e) s.allowed++;
           scopes.set(r.module, s);
           allowedIntents.add(intent);
           break;
@@ -254,6 +263,9 @@ export async function riskReport(input: RiskReportInput): Promise<Record<string,
             sentByItem.set(intent, named.item);
             break;
           }
+          // S593 (amendment 1): a call that abstains twice, approved in between, is one abstained escalation.
+          if (b.reason === 'abstained' && abstainedIntents.has(intent)) { open.set(intent, { item: null }); break; }
+          if (b.reason === 'abstained') abstainedIntents.add(intent);
           bump('escalated', String(b.reason ?? 'escalated'));
           open.set(intent, { item: null });
           break;

@@ -69,13 +69,14 @@ export async function workerConformance(rt: PolyRuntime, workerSourcePath: strin
     else if (!(STATUS[tag] ?? []).includes(row.status)) diagnostics.push(diag('PL2401', AT, `intent ${inst.id} is ${tag} and its outbox row is ${row.status}, a pair OutboxIntent does not account for`));
   }
   // S138: each handler outcome observed on the emitting run is paired, in order, with the transition the worker took.
-  const expected: Record<string, string> = { ok: 'HandlerOk', failed: 'HandlerFailed', lost: 'HandlerFailed', permanent: 'HandlerFailedPermanent' };
+  // S593 (PT9.7 rule 6): an abstention is a handler outcome too, paired with Abstain.
+  const expected: Record<string, string> = { ok: 'HandlerOk', failed: 'HandlerFailed', lost: 'HandlerFailed', permanent: 'HandlerFailedPermanent', abstained: 'Abstain' };
   for (const inst of await rt.instances()) {
     if (!rt.modelOf(inst.machineId)) continue;
     const intentId = inst.id.replace(/^intent:/, '');
     const row = await rt.outboxRow(intentId);
     if (!row) continue;
-    const taken = ((await rt.getJournal(inst.id)) as unknown as JournalRowLike[]).filter((r) => r.step_kind === 'accepted' && /^Handler/.test(r.action)).map((r) => r.action);
+    const taken = ((await rt.getJournal(inst.id)) as unknown as JournalRowLike[]).filter((r) => r.step_kind === 'accepted' && (/^Handler/.test(r.action) || r.action === 'Abstain')).map((r) => r.action);
     const seen = (await rt.chain(row.instance_id)).filter((e) => e.kind === 'observation' && (e.body as { stage?: string; intent?: string }).stage === 'handler' && (e.body as { intent: string }).intent === intentId).map((e) => e.body as { attempt: number; outcome: string });
     // PS23.7: a lapsed window is observed beside the transition WindowLapsed, once for once, and is no handler outcome.
     const lapsed = seen.filter((o) => o.outcome === 'lapsed').length;
@@ -99,13 +100,17 @@ export async function workerConformance(rt: PolyRuntime, workerSourcePath: strin
     const steps = new Set(((await rt.getJournal(row.instance_id)) as unknown as JournalRowLike[]).map((r) => r.action_id).filter((a) => a.startsWith(`${intentId}:`)).map((a) => a.slice(intentId.length)));
     const tag = String(inst.state.intent);
     const failure = steps.has(':failed') || steps.has(':exhausted');
+    // S593 (PT9.7 rule 6): a decision's abstention ends Done at the bound, or Denied at its escalation's timeout, with its
+    // abstained completion in place of the success or the failure one.
+    const abstained = steps.has(':abstained');
     const say = (what: string) => diagnostics.push(diag('PL2401', AT, `intent ${inst.id} is ${tag}, and ${what}`));
     if (tag === 'Done') {
       if (failure) say('the program took a failure completion for it');
-      if (hooks.onSuccess?.action && !steps.has(':done')) say('the program took no success completion for it');
+      if (hooks.onSuccess?.action && !steps.has(':done') && !abstained) say('the program took no success completion for it');
     } else if (tag === 'Denied' || tag === 'Dead') {
       if (steps.has(':done')) say('the program took a success completion for it');
-      if ((hooks.onFailure?.action || hooks.onExhausted?.action) && !failure) say('the program took no failure completion for it');
+      if (abstained && failure) say('the program took both the abstained and a failure completion for it');
+      if ((hooks.onFailure?.action || hooks.onExhausted?.action) && !failure && !abstained) say('the program took no failure completion for it');
     } else if (steps.size) say(`the program already took ${[...steps].join(', ')} for it`);
   }
   // A transition the machine refused rolls back with its transaction; the worker records it as a runtime fault.

@@ -277,6 +277,8 @@ export class PolyRuntime {
     // PS18.2: a route's call runs its tier's provider, through the runtime's own handler.
     this.#routing = new RoutingHost(kernel, store, verified.routes, verified.budgets, () => this.now(), this.records, (r) => verified.machines.find((x) => x.id === r.decision.machine)?.manifest?.effects?.[`decision.${r.decision.name}`]?.decision?.result ?? null);
     for (const r of verified.routes) builtins[r.effectKind] = this.#routing.handler(r);
+    // PS18.4b (S595): a spawn's budget adds addresses, read from the parents' certified manifests.
+    this.#routing.grantsOf = (machineId) => this.grantsOf(machineId);
     // PT33.9: a witness test's stand-in target runs in place of a host handler.
     for (const [kind, h] of Object.entries(opts.standIns ?? {})) builtins[kind] = h;
     // PS18.4a (S454): each unrouted decision's budget, as its certified manifest entry gives it.
@@ -301,10 +303,17 @@ export class PolyRuntime {
         return id ? this.markContent(id, action, data) as Record<string, unknown> : data;
       },
       // PD2.2, K10: the decision event is written with the completion step, in its transaction.
-      beforeCompletion: (row, decl) => {
+      beforeCompletion: (row, decl, _result, suffix = ':done') => {
         // PS18.6: a tier's call writes its own decision event, with its usage and cost, on the route's instance.
         const record = decl?.decision || this.#routing.tierOf(row) ? this.records.get(row.intent_id) : undefined;
-        if (record) this.store.pending.set(`${row.instance_id}\u0000${row.intent_id}:done`, { before: [{ kind: 'decision', body: record }] });
+        if (record) this.store.pending.set(`${row.instance_id}\u0000${row.intent_id}${suffix}`, { before: [{ kind: 'decision', body: record }] });
+      },
+      // S593, PT9.2: an abstention escalated: the call's decision event, then its budget settled, in the escalation's transaction.
+      onAbstained: async (row) => {
+        const record = this.records.get(row.intent_id);
+        if (record) this.store.appendEvent(row.instance_id, 'decision', record, this.now());
+        this.records.delete(row.intent_id);
+        await this.#routing.abstained(row);
       },
       capabilities: (row, decl) => capabilitiesFor(decl ?? {}, opts.transports ?? {}, async (reason, rule = 'PL6406') => {
         await this.store.insertAudit({ at: this.now(), instanceId: row.instance_id, action: row.kind, actionId: row.intent_id, rule, reason });
@@ -314,7 +323,7 @@ export class PolyRuntime {
       // PS23.10: the seeded fault lifts the safe-methods limit of class none, and nothing else.
       this.#faults.includes('none-class-writes-allowed')),
       onAllowed: (row, proposal) => { for (const f of this.intentSubscribers.get(row.kind) ?? []) f({ intent: row.intent_id, kind: row.kind, instance: row.instance_id, seq: row.seq, payload: row.payload, proposal }); },
-      afterCompletion: (row) => { this.store.pending.delete(`${row.instance_id}\u0000${row.intent_id}:done`); this.records.delete(row.intent_id); },
+      afterCompletion: (row) => { for (const s of [':done', ':abstained']) this.store.pending.delete(`${row.instance_id}\u0000${row.intent_id}${s}`); this.records.delete(row.intent_id); },
       // PT25.1, S185: a send of channel.<c>.send is proposed with its channel: the name, the kind, the recipient as a
       // keyed digest (never the address itself, G10), its class (external in M8, S181), and the message kind it carries.
       outsideMandate: (row) => this.outsideMandate(row.instance_id, row.seq, row.kind, (row.payload ?? {}) as Record<string, unknown>),
@@ -361,12 +370,14 @@ export class PolyRuntime {
       },
       // PS18.4, S353: a tier's call is read against its budget before any policy, and reserved with its allow.
       budgetCheck: (row, approved) => this.#routing.budgetCheck(row, approved),
+      // PS8.9a (S595): the grants narrowed along the spawn chain, checked before the budget and any policy.
+      outsideGrants: (row) => this.outsideGrants(row.instance_id, row.kind),
       reserve: (row, plan) => this.#routing.reserve(row, plan),
       onTerminal: (row, action) => this.#routing.settle(row, action),
       reserveAttempt: (row, attempt) => this.#routing.reserveAttempt(row, attempt),
       orderAttemptEnded: (row, attempt, report) => this.#routing.orderAttemptEnded(row, attempt, report),
       issueRoute: (row, decl) => this.#issueRoute(row, decl),
-      sweep: () => this.#sweepRoutes(),
+      sweep: async () => { await this.#sweepRoutes(); await this.stopChildren(); },
       channelOf: (row) => {
         const m = /^channel\.([A-Za-z_][A-Za-z0-9_]*)\.send$/.exec(row.kind);
         const d = m && verified.channels.find((c) => c.channel === m[1]);
@@ -1468,7 +1479,10 @@ export class PolyRuntime {
     const evidenceKey = `${instanceId}\u0000${actionId}`;
     if (evidence && (evidence.verifiedAt !== undefined || evidence.statusAt !== undefined || evidence.mandates?.length)) this.store.pending.set(evidenceKey, { ...(this.store.pending.get(evidenceKey) ?? {}), evidence: { ...(evidence.verifiedAt !== undefined ? { verifiedAt: evidence.verifiedAt } : {}), ...(evidence.statusAt !== undefined ? { statusAt: evidence.statusAt } : {}), ...(evidence.mandates?.length ? { mandates: evidence.mandates } : {}) } });
     try {
-      return await this.kernel.dispatch(instanceId, action, payload, actionId);
+      const r = await this.kernel.dispatch(instanceId, action, payload, actionId);
+      // PS7.5a (S594): a step that stops an instance stops its wired children, and records each.
+      if (r.terminal) await this.stopChildren();
+      return r;
     } catch (e) {
       if (e instanceof InputOutsideType) {
         await this.store.insertAudit({ at: this.now(), instanceId, action, actionId, rule: 'S140', reason: e.message });
@@ -1481,6 +1495,81 @@ export class PolyRuntime {
       this.store.outside.delete(`${instanceId}\u0000${actionId}`);
       if (evidence) this.store.pending.delete(evidenceKey);
     }
+  }
+
+  /**
+   * PS7.5a, PT6.4 (S594): for every terminal instance, each child it wired a stop to is stopped and recorded once. A
+   * detached child at `<P>/<key>` that is active is sent its stop under the action id `stop:<P>`; one already
+   * terminal is recorded `already-terminal`; a key never created writes nothing. An attached child's parent-terminal
+   * cancel, which the kernel delivered in the parent's cascade, is recorded from its step. Each record is the ledger
+   * event `verdict { stage: "stop", child, action, outcome }` on the parent's run, written after the child's step and in
+   * its transaction, read from the child's state after it. A child the stop makes terminal is stopped in turn, so the
+   * pass repeats until nothing is left; a parent whose children are all recorded is marked and not read again.
+   */
+  async stopChildren(): Promise<void> {
+    for (;;) {
+      const open = this.store.db.prepare("SELECT instance_id, machine_id FROM pr_instance WHERE status = 'terminal' AND instance_id NOT IN (SELECT parent FROM poly_stopped)").all() as { instance_id: string; machine_id: string }[];
+      let progress = false;
+      for (const p of open) {
+        const recorded = new Set(this.store.db.prepare("SELECT event FROM poly_ledger WHERE run = ? AND kind = 'verdict'").all(p.instance_id)
+          .map((r: { event: string }) => JSON.parse(r.event).body).filter((b: { stage?: string }) => b?.stage === 'stop').map((b: { child: string }) => b.child));
+        const record = (child: string, action: string, outcome: string, reason?: string) => {
+          this.store.appendEvent(p.instance_id, 'verdict', { stage: 'stop', child, action, outcome, ...(outcome === 'refused' ? { reason: reason ?? null } : {}) }, this.now());
+          progress = true;
+        };
+        const stops = (this.verified.machines.find((m) => m.id === p.machine_id)?.manifest as { detachedStops?: { key: string; machine: string; action: string }[] } | null)?.detachedStops ?? [];
+        for (const s of stops) {
+          const child = `${p.instance_id}/${s.key}`;
+          if (recorded.has(child)) continue;
+          const c = await this.store.getInstance(child);
+          if (!c) continue;
+          if (c.status !== 'active') { await this.store.txn(() => record(child, s.action, 'already-terminal')); continue; }
+          const declares = this.verified.machines.find((m) => m.id === c.machine_id)?.types.get(s.action)?.some(([name]) => name === 'reason') ?? false;
+          await this.store.txn(async () => {
+            const r = await this.kernel.dispatch(child, s.action, declares ? { reason: 'parent-terminal' } : {}, `stop:${p.instance_id}`);
+            const row = (await this.kernel.getJournal(child)).find((x: { action_id: string }) => x.action_id === `stop:${p.instance_id}`) as { step_kind: string; reject_reason?: string | null } | undefined;
+            const kind = r.deduped ? row?.step_kind : r.stepKind;
+            const after = await this.store.getInstance(child);
+            if (kind === 'accepted') record(child, s.action, after?.status === 'terminal' ? 'stopped' : 'not-terminal');
+            else record(child, s.action, 'refused', (r.deduped ? row?.reject_reason : r.rejectReason) ?? kind ?? 'rejected');
+          });
+        }
+        for (const c of this.store.db.prepare('SELECT instance_id, status, on_parent_terminal FROM pr_instance WHERE parent_instance_id = ? ORDER BY child_of_seq').all(p.instance_id) as { instance_id: string; status: string; on_parent_terminal: string | null }[]) {
+          if (!c.on_parent_terminal || recorded.has(c.instance_id)) continue;
+          const row = (await this.kernel.getJournal(c.instance_id)).find((x: { action_id: string }) => x.action_id === `parent:${p.instance_id}:terminal:${c.instance_id}`) as { step_kind: string; reject_reason?: string | null } | undefined;
+          await this.store.txn(() => {
+            if (!row) record(c.instance_id, c.on_parent_terminal!, 'already-terminal');
+            else if (row.step_kind === 'accepted') record(c.instance_id, c.on_parent_terminal!, c.status === 'terminal' ? 'stopped' : 'not-terminal');
+            else record(c.instance_id, c.on_parent_terminal!, 'refused', row.reject_reason ?? row.step_kind);
+          });
+        }
+        await this.store.txn(() => { this.store.db.prepare('INSERT OR IGNORE INTO poly_stopped (parent) VALUES (?)').run(p.instance_id); });
+        progress = true;
+      }
+      if (!progress) return;
+    }
+  }
+
+  /**
+   * PS8.9a, PT6.4 (S595): whether an intent's kind is outside its instance's grants: the intersection of the grants of
+   * every spawn with grants on its chain, read from the parents' certified manifests. An instance no such spawn starts
+   * has no grants, and nothing is outside them.
+   */
+  outsideGrants(instance: string, kind: string): boolean {
+    let allowed: Set<string> | null = null;
+    for (let a = instance; a.includes('/'); a = a.slice(0, a.lastIndexOf('/'))) {
+      const parent = a.slice(0, a.lastIndexOf('/'));
+      const machine = (this.store.db.prepare('SELECT machine_id FROM pr_instance WHERE instance_id = ?').get(parent) as { machine_id: string } | undefined)?.machine_id;
+      const entry = machine ? this.grantsOf(machine).find((g) => g.key === a.slice(a.lastIndexOf('/') + 1)) : undefined;
+      if (!entry) continue;
+      allowed = new Set(entry.grants.filter((k) => allowed === null || allowed.has(k)));
+    }
+    return allowed !== null && !allowed.has(kind);
+  }
+
+  /** PT6.4 (S595): a machine's spawns with grants, as its certified manifest lists them. */
+  grantsOf(machineId: string): { key: string; grants: string[]; budget?: { budget: string; cap: number } }[] {
+    return ((this.verified.machines.find((m) => m.id === machineId)?.manifest as { detachedGrants?: { key: string; grants: string[]; budget?: { budget: string; cap: number } }[] } | null)?.detachedGrants) ?? [];
   }
 
   /** PS8.9: whether a mandate was revoked; revoking one revokes every mandate beneath it, since every chain holds it. */
@@ -1738,7 +1827,7 @@ export class PolyRuntime {
     const out = new Set<string>();
     for (const e of Object.values(m?.manifest?.effects ?? {})) {
       if (!e.decision && !e.retrieve) continue;
-      for (const h of ['onSuccess', 'onFailure', 'onExhausted']) if (e[h]?.action) out.add(e[h].action);
+      for (const h of ['onSuccess', 'onFailure', 'onExhausted', 'onAbstain']) if (e[h]?.action) out.add(e[h].action);
     }
     return out;
   }
@@ -1768,13 +1857,17 @@ export class PolyRuntime {
       cite: (given, ids, run, intent) => this.memory.cite(given, ids, run, intent, this.now()),
     };
     // PS18.4a (S454): a decision under a budget is priced from its certified table, and its record kept for settlement.
-    const priced = entry.decision?.budget;
-    const budget = priced ? {
+    // S595 amendment 1: each call reads the budget its own instance's machine names, not the first machine declaring the kind.
+    const machineIdOf = (instance: string) => (this.store.db.prepare('SELECT machine_id FROM pr_instance WHERE instance_id = ?').get(instance)?.machine_id as string | undefined) ?? '';
+    const budget = (instance: string) => {
+      const priced = this.verified.machines.find((m) => m.id === machineIdOf(instance))?.manifest?.effects?.[kind]?.decision?.budget;
+      return priced ? {
       ...priced,
       scope: (instance: string) => { const id = this.store.db.prepare('SELECT machine_id FROM pr_instance WHERE instance_id = ?').get(instance)?.machine_id as string | undefined ?? ''; return id.slice(0, id.lastIndexOf('.')); },
       keep: (intent: string, record: DecisionRecord & Record<string, unknown>) => this.#routing.keep(intent, record),
     } : null;
-    this.#handlers.set(kind, decisionHandler(decision, entry.decision?.provider ?? null, config, this.records, { content: entry.decision?.result === 'content', cites: entry.decision?.cites ?? null, mem }, budget, entry.decision?.result && typeof entry.decision.result === 'object' && !Array.isArray(entry.decision.result) ? Object.keys(entry.decision.result) : null));
+    };
+    this.#handlers.set(kind, decisionHandler(decision, entry.decision?.provider ?? null, config, this.records, { content: entry.decision?.result === 'content', cites: entry.decision?.cites ?? null, mem, abstains: !!entry.onAbstain?.action, keep: (body: string) => this.store.keep(body) }, budget, entry.decision?.result && typeof entry.decision.result === 'object' && !Array.isArray(entry.decision.result) ? Object.keys(entry.decision.result) : null));
   }
 
   /**
@@ -2166,7 +2259,8 @@ export async function load(buildDir: string, opts: LoadOptions): Promise<PolyRun
       nextSseq: (session) => (store.db.prepare('INSERT INTO poly_gate_session (session, sseq) VALUES (?, 1) ON CONFLICT(session) DO UPDATE SET sseq = sseq + 1 RETURNING sseq').get(session) as { sseq: number }).sseq,
       recordLate: (run, record) => {
         const { action, ...rest } = record;
-        return store.txn(() => { store.appendEvent(run, 'verdict', { ...rest, action: store.keep(action) }, opts.now ? opts.now() : Date.now()); });
+        // PT9.2, S592 amendment 1: a late answer of a call after its first gate event carries the call's history.
+        return store.txn(() => { const history = store.decisionHistory(run, String(rest.intent)); store.appendEvent(run, 'verdict', { ...rest, action: store.keep(action), ...(history.length ? { history } : {}) }, opts.now ? opts.now() : Date.now()); });
       },
     };
     const gateStore = opts.gate?.policy?.store ?? (opts.store?.sqlite ? `${resolve(opts.store.sqlite)}.gate.db` : ':memory:');

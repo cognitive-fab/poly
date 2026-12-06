@@ -64,13 +64,17 @@ test('each error source raises exactly the code it names', () => {
   const compileErrors = Object.entries(CODES).filter(([c, i]) => i.severity === 'error' && c !== 'PL1203' && c !== 'PL2501' && c !== 'PL2001' && c !== 'PL0201' && c !== 'PL0301' && c !== 'PL6401' && c !== 'PL5405' && c !== 'PL6402' && c !== 'PL6403' && c !== 'PL6404' && c !== 'PL6302' && c !== 'PL6405' && c !== 'PL6406' && c !== 'PL6407' && c !== 'PL6408' && c !== 'PL6409' && c !== 'PL6410' && !/^PL681[1-5]$/.test(c) && !/^PL682[1-3]$/.test(c) && !/^PL683[3-5]$/.test(c) && c !== 'PL6826' && c !== 'PL6824' && c !== 'PL6825' && c !== 'PL6001' && c !== 'PL6504' && c !== 'PL6505' && c !== 'PL6507').map(([c]) => c);
   // PL6504 and PL6505 are raised over a project's policy scopes, which no single source has; tested by test/policy-scope-unmatched.test.mjs.
   // PL6507 is raised over poly.json's exposure (S586, PT34.2), which no source has; tested by test/s586-tags-language.test.mjs.
-  // PL6841 to PL6849 are raised over a route or a budget, whose price tables and calibration maps poly-check reads from
+  // PL6841 to PL6847 are raised over a route or a budget, whose price tables and calibration maps poly-check reads from
   // the project (PS18.3, PT10r); a source checked here has none. They are tested by test/routing*.test.mjs.
+  // PL6848 (S595, PS8.9a) is raised over a spawn's grants, which a single source has: it has its case here.
   // PL6839 is raised over a routed decision, whose route names those files too; tested by test/routed-materials.test.mjs.
+  // PL6205 (S593, PT10r) is raised over a routed decision too, so a source checked here raises PL1001 beside it for the
+  // route's missing price tables and calibration maps (measured on test/fixtures/m11/desk.poly with `abstained` added);
+  // tested by test/s593-abstention.test.mjs.
   // PL6510 to PL6512 are raised by admission over a project's promotions (PS20.7, PT30.6), not by a source; tested by
   // test/promotion-admission.test.mjs and test/synthetic-refusal.test.mjs. PL6520 and PL6521 are raised by admission over a
   // project's proposals (PS21.4, PT31.6); tested by test/proposal-admission.test.mjs.
-  const routed = compileErrors.filter((c) => !/^PL684[1-9]$/.test(c) && c !== 'PL6839' && !/^PL651[0-2]$/.test(c) && !/^PL652[01]$/.test(c) && c !== 'PL6513');
+  const routed = compileErrors.filter((c) => !/^PL684[1-7]$/.test(c) && c !== 'PL6839' && c !== 'PL6205' && !/^PL651[0-2]$/.test(c) && !/^PL652[01]$/.test(c) && c !== 'PL6513');
   assert.deepEqual(routed.filter((c) => !seen.has(c)), []);
 });
 

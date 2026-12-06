@@ -43,7 +43,7 @@ An allow names no rule, so allows are counted per scope and no item is credited 
 
 | Scope | Allowed |
 |---|---|
-| concierge | 24 |
+| concierge | 23 |
 | concierge.staff (open: no policy governs it) | 5 |
 | concierge.support (open: no policy governs it) | 9 |
 | concierge.triage (open: no policy governs it) | 4 |

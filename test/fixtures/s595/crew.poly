@@ -1,0 +1,449 @@
+// S595 (PS8.9a, PS18.4b, PT6.4): a lead that starts agents as detached children with narrowed grants, one of them
+// with a model-call budget of its own. Each grant is a kind the lead holds: its own effects' kinds and its decision's.
+//
+//   - HireWide starts `w` with every kind the lead holds and a cap of 0.004 usd on `session`.
+//   - Hire starts `a` with search and the draft only, a cap of 0.002 usd, and the stop of S594 beside the grants.
+//   - HireFree starts `u` with no grants and no budget: what a spawn before v1.8 writes.
+//
+// The agent holds search and the draft only (every spawn that starts it with grants grants both, and HireWide adds
+// write, which Hire does not). Its Narrow starts a leaf `n` with search alone; its Open starts a sub `o` with no
+// grants, which inherits the agent's. The sub was never started with grants, so it holds its own kinds, write
+// included, and its Deeper may grant a leaf `f` search and write: under `a` the leaf may still only search, since its
+// allowed kinds are the intersection along the chain. The leaf's own draft is never granted on any path. The sub's
+// draft under `a` is a descendant's call: it counts against `a`'s spawn cap and the lead's cap per run, not `a`'s.
+//
+// Every draft is under `session` and reserves 1,800 micro-units (2000 input tokens at 0.10 and 4000 output at 0.40
+// per million, PS18.3). The budget's cap per run, 0.004 usd, holds two reservations and not three. Hire's cap of
+// 0.002 holds one. Every draft names the same clause because, on the tree before S595, a call of a budgeted `draft` is
+// released, not settled, when another machine of the program declares a `draft` with no budget (measured on 9f43dc5b
+// and reported with these tests); a parent must declare the decision it grants, so S595 meets that case.
+// Remove every `with grants { … }` clause, with its budget, and this is a v1.7 program that checks CLEAN.
+module s595crew
+
+enum LeadPhase { Open, Closed }
+enum AgentPhase { Idle, Ready, Stopped }
+enum Outcome { None, Pending, Done, Failed }
+enum Tone { Plain, Warm, Other }
+
+machine Leaf {
+  state {
+    ready  : bool    = false
+    search : Outcome = None
+    write  : Outcome = None
+    draft  : Outcome = None
+  }
+
+  action Start()
+  action Search()
+  action Searched()
+  action SearchFailed()
+  action Write()
+  action Wrote()
+  action WriteFailed()
+  action Draft(text: string check { "draft a reply" })
+  action Drafted(tone: Tone, conf: Conf, margin: Conf)
+  action NotDrafted()
+
+  on Start {
+    require !ready else reject "started"
+    ready' = true
+  }
+  on Search {
+    require ready else reject "not-ready"
+    require search != Pending else reject "pending"
+    search' = Pending
+    emit search(1)
+  }
+  on Searched {
+    require search == Pending else reject "not-pending"
+    search' = Done
+  }
+  on SearchFailed {
+    require search == Pending else reject "not-pending"
+    search' = Failed
+  }
+  on Write {
+    require ready else reject "not-ready"
+    require write != Pending else reject "pending"
+    write' = Pending
+    emit write(1)
+  }
+  on Wrote {
+    require write == Pending else reject "not-pending"
+    write' = Done
+  }
+  on WriteFailed {
+    require write == Pending else reject "not-pending"
+    write' = Failed
+  }
+  on Draft(text) {
+    require ready else reject "not-ready"
+    require draft != Pending else reject "pending"
+    draft' = Pending
+    decide draft(text)
+  }
+  on Drafted(tone, conf, margin) {
+    require draft == Pending else reject "not-pending"
+    draft' = Done
+  }
+  on NotDrafted {
+    require draft == Pending else reject "not-pending"
+    draft' = Failed
+  }
+
+  effect search(n: 0..1) {
+    kind "tool.search"
+    labels { egress:external }
+    class reversible
+    retry { attempts 1, base 500ms, timeout 30s }
+    ok -> Searched()
+    failed -> SearchFailed()
+  }
+  effect write(n: 0..1) {
+    kind "tool.write"
+    labels { egress:external }
+    class reversible
+    retry { attempts 1, base 500ms, timeout 30s }
+    ok -> Wrote()
+    failed -> WriteFailed()
+  }
+
+  decision draft(text: string) -> Tone {
+    provider "flash"
+    prices "prices/flash.json" max input tokens 2000 max tokens 4000 budget session
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Drafted(tone: r.answer, conf: r.conf, margin: r.margin)
+    failed -> NotDrafted()
+  }
+}
+
+machine Sub {
+  state {
+    ready  : bool      = false
+    search : Outcome   = None
+    write  : Outcome   = None
+    draft  : Outcome   = None
+    leaf   : Ref<Leaf> = none
+  }
+
+  action Start()
+  action Search()
+  action Searched()
+  action SearchFailed()
+  action Write()
+  action Wrote()
+  action WriteFailed()
+  action Draft(text: string check { "draft a reply" })
+  action Drafted(tone: Tone, conf: Conf, margin: Conf)
+  action NotDrafted()
+  action Deeper()
+
+  on Start {
+    require !ready else reject "started"
+    ready' = true
+  }
+  on Search {
+    require ready else reject "not-ready"
+    require search != Pending else reject "pending"
+    search' = Pending
+    emit search(1)
+  }
+  on Searched {
+    require search == Pending else reject "not-pending"
+    search' = Done
+  }
+  on SearchFailed {
+    require search == Pending else reject "not-pending"
+    search' = Failed
+  }
+  on Write {
+    require ready else reject "not-ready"
+    require write != Pending else reject "pending"
+    write' = Pending
+    emit write(1)
+  }
+  on Wrote {
+    require write == Pending else reject "not-pending"
+    write' = Done
+  }
+  on WriteFailed {
+    require write == Pending else reject "not-pending"
+    write' = Failed
+  }
+  on Draft(text) {
+    require ready else reject "not-ready"
+    require draft != Pending else reject "pending"
+    draft' = Pending
+    decide draft(text)
+  }
+  on Drafted(tone, conf, margin) {
+    require draft == Pending else reject "not-pending"
+    draft' = Done
+  }
+  on NotDrafted {
+    require draft == Pending else reject "not-pending"
+    draft' = Failed
+  }
+  on Deeper {
+    require ready else reject "not-ready"
+    require leaf == none else reject "deeper"
+    spawn detached Leaf as f -> Start() with grants { "tool.search", "tool.write" }
+    leaf' = f
+  }
+
+  effect search(n: 0..1) {
+    kind "tool.search"
+    labels { egress:external }
+    class reversible
+    retry { attempts 1, base 500ms, timeout 30s }
+    ok -> Searched()
+    failed -> SearchFailed()
+  }
+  effect write(n: 0..1) {
+    kind "tool.write"
+    labels { egress:external }
+    class reversible
+    retry { attempts 1, base 500ms, timeout 30s }
+    ok -> Wrote()
+    failed -> WriteFailed()
+  }
+
+  decision draft(text: string) -> Tone {
+    provider "flash"
+    prices "prices/flash.json" max input tokens 2000 max tokens 4000 budget session
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Drafted(tone: r.answer, conf: r.conf, margin: r.margin)
+    failed -> NotDrafted()
+  }
+}
+
+machine Agent {
+  state {
+    phase  : AgentPhase = Idle
+    search : Outcome    = None
+    write  : Outcome    = None
+    draft  : Outcome    = None
+    leaf   : Ref<Leaf>  = none
+    sub    : Ref<Sub>   = none
+  }
+  terminal phase == Stopped
+
+  action Start()
+  action Stop(reason: string check { "parent-terminal" })
+  action Search()
+  action Searched()
+  action SearchFailed()
+  action Write()
+  action Wrote()
+  action WriteFailed()
+  action Draft(text: string check { "draft a reply" })
+  action Drafted(tone: Tone, conf: Conf, margin: Conf)
+  action NotDrafted()
+  action Narrow()
+  action Open()
+
+  on Start {
+    require phase == Idle else reject "started"
+    phase' = Ready
+  }
+  on Stop(reason) {
+    phase' = Stopped
+  }
+  on Search {
+    require phase == Ready else reject "not-ready"
+    require search != Pending else reject "pending"
+    search' = Pending
+    emit search(1)
+  }
+  on Searched {
+    require search == Pending else reject "not-pending"
+    search' = Done
+  }
+  on SearchFailed {
+    require search == Pending else reject "not-pending"
+    search' = Failed
+  }
+  on Write {
+    require phase == Ready else reject "not-ready"
+    require write != Pending else reject "pending"
+    write' = Pending
+    emit write(1)
+  }
+  on Wrote {
+    require write == Pending else reject "not-pending"
+    write' = Done
+  }
+  on WriteFailed {
+    require write == Pending else reject "not-pending"
+    write' = Failed
+  }
+  on Draft(text) {
+    require phase == Ready else reject "not-ready"
+    require draft != Pending else reject "pending"
+    draft' = Pending
+    decide draft(text)
+  }
+  on Drafted(tone, conf, margin) {
+    require draft == Pending else reject "not-pending"
+    draft' = Done
+  }
+  on NotDrafted {
+    require draft == Pending else reject "not-pending"
+    draft' = Failed
+  }
+  on Narrow {
+    require phase == Ready else reject "not-ready"
+    require leaf == none else reject "narrowed"
+    spawn detached Leaf as n -> Start() with grants { "tool.search" }
+    leaf' = n
+  }
+  on Open {
+    require phase == Ready else reject "not-ready"
+    require sub == none else reject "opened"
+    spawn detached Sub as o -> Start()
+    sub' = o
+  }
+
+  effect search(n: 0..1) {
+    kind "tool.search"
+    labels { egress:external }
+    class reversible
+    retry { attempts 1, base 500ms, timeout 30s }
+    ok -> Searched()
+    failed -> SearchFailed()
+  }
+  effect write(n: 0..1) {
+    kind "tool.write"
+    labels { egress:external }
+    class reversible
+    retry { attempts 1, base 500ms, timeout 30s }
+    ok -> Wrote()
+    failed -> WriteFailed()
+  }
+
+  decision draft(text: string) -> Tone {
+    provider "flash"
+    prices "prices/flash.json" max input tokens 2000 max tokens 4000 budget session
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Drafted(tone: r.answer, conf: r.conf, margin: r.margin)
+    failed -> NotDrafted()
+  }
+}
+
+machine Lead {
+  state {
+    phase  : LeadPhase  = Open
+    wide   : Ref<Agent> = none
+    first  : Ref<Agent> = none
+    free   : Ref<Agent> = none
+    looked : bool       = false
+    search : Outcome    = None
+    write  : Outcome    = None
+    draft  : Outcome    = None
+  }
+  terminal phase == Closed
+
+  action HireWide()
+  action Hire()
+  action HireFree()
+  action Look(text: string check { "draft a reply" })
+  action Searched()
+  action SearchFailed()
+  action Wrote()
+  action WriteFailed()
+  action Drafted(tone: Tone, conf: Conf, margin: Conf)
+  action NotDrafted()
+  action Close()
+
+  // Source order: HireWide's spawn is written before Hire's, though its key sorts after.
+  on HireWide {
+    require phase == Open else reject "closed"
+    require wide == none else reject "hired"
+    spawn detached Agent as w -> Start() with grants { "tool.search", "tool.write", "decision.draft" } budget session cap usd 0.004
+    wide' = w
+  }
+  on Hire {
+    require phase == Open else reject "closed"
+    require first == none else reject "hired"
+    spawn detached Agent as a -> Start() on parent terminal -> Stop with grants { "tool.search", "decision.draft" } budget session cap usd 0.002
+    first' = a
+  }
+  on HireFree {
+    require phase == Open else reject "closed"
+    require free == none else reject "hired"
+    spawn detached Agent as u -> Start()
+    free' = u
+  }
+  on Look(text) {
+    require phase == Open else reject "closed"
+    require !looked else reject "looked"
+    looked' = true
+    search' = Pending
+    write' = Pending
+    draft' = Pending
+    emit search(1)
+    emit write(1)
+    decide draft(text)
+  }
+  on Searched {
+    require search == Pending else reject "not-pending"
+    search' = Done
+  }
+  on SearchFailed {
+    require search == Pending else reject "not-pending"
+    search' = Failed
+  }
+  on Wrote {
+    require write == Pending else reject "not-pending"
+    write' = Done
+  }
+  on WriteFailed {
+    require write == Pending else reject "not-pending"
+    write' = Failed
+  }
+  on Drafted(tone, conf, margin) {
+    require draft == Pending else reject "not-pending"
+    draft' = Done
+  }
+  on NotDrafted {
+    require draft == Pending else reject "not-pending"
+    draft' = Failed
+  }
+  on Close {
+    require phase == Open else reject "closed"
+    phase' = Closed
+  }
+
+  effect search(n: 0..1) {
+    kind "tool.search"
+    labels { egress:external }
+    class reversible
+    retry { attempts 1, base 500ms, timeout 30s }
+    ok -> Searched()
+    failed -> SearchFailed()
+  }
+  effect write(n: 0..1) {
+    kind "tool.write"
+    labels { egress:external }
+    class reversible
+    retry { attempts 1, base 500ms, timeout 30s }
+    ok -> Wrote()
+    failed -> WriteFailed()
+  }
+
+  decision draft(text: string) -> Tone {
+    provider "flash"
+    prices "prices/flash.json" max input tokens 2000 max tokens 4000 budget session
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Drafted(tone: r.answer, conf: r.conf, margin: r.margin)
+    failed -> NotDrafted()
+  }
+}
+
+budget session {
+  cap usd 0.004 per run
+}

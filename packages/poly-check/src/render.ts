@@ -6,6 +6,7 @@
 import { basename } from 'node:path';
 import type { Diagnostic } from '@poly/core';
 import type { CheckReport, ConfigCheck, MachineCheck } from './pipeline.js';
+import { propertyLine } from './properties.js';
 
 function value(v: unknown): string {
   if (v === null || v === undefined) return String(v);
@@ -126,6 +127,8 @@ export function render(r: CheckReport): string {
     for (const p of m.notRun) out.push(`  not run: ${p.property}, ${p.reason}`);
     for (const p of m.vacuous) out.push(`  vacuous: ${p.property}, its antecedent ${p.antecedent} is never true${p.member !== undefined ? ` for member ${p.member}` : ''} (PT12.3)`);
     for (const s of m.stages) for (const n of s.notes ?? []) out.push(`  note: ${n}`);
+    // PT12.3a (S591): every property, by name, kind and outcome, after the unit's other lines.
+    out.push(...(m.properties ?? []).map(propertyLine));
   }
   for (const c of r.configurations ?? []) {
     const ran = c.stages.filter((s) => s.status === 'ran').map((s) => `${s.stage} ${s.verdict}${s.note ? ` (${s.note})` : ''}`);
@@ -137,6 +140,7 @@ export function render(r: CheckReport): string {
     for (const s of c.stages) for (const n of s.notes ?? []) out.push(`  note: ${n}`);
     // PS13.10: each goal, reached with the length of its path, or not (its PL5410 is printed with the findings).
     for (const g of c.goals ?? []) out.push(`  ${g.reached ? 'reached    ' : 'NOT REACHED'} ${g.name}${g.reached ? ` (${g.witness?.length ?? 0} global step${g.witness?.length === 1 ? '' : 's'})` : ''}${g.path ? `: ${g.path}` : ''}`);
+    out.push(...(c.properties ?? []).map(propertyLine));
   }
   // PT14a: a configuration --config left out is not run, and says so.
   for (const n of r.notSelected ?? []) out.push(`configuration ${n}: not run (not selected with --config)`);
@@ -149,6 +153,7 @@ export function render(r: CheckReport): string {
     for (const s of notRun) out.push(`  not run: ${s.stage} (${s.reason})`);
     for (const x of p.notRun) out.push(`  not run: ${x.property}, ${x.reason}`);
     for (const x of p.vacuous) out.push(`  vacuous: ${x.property}, ${x.antecedent} (S113, S149)`);
+    out.push(...(p.properties ?? []).map(propertyLine));
   }
   const instances = [...r.machines.map((m) => instanceLine(m, r.module)), ...(r.configurations ?? []).map((c) => configLine(c, r.module))];
   out.push(`verdict: ${r.verdict} (exit ${r.exit})${r.notSelected?.length ? ' over the configurations selected' : ''}${instances.length ? `  ${instances[0]}` : ''}`);

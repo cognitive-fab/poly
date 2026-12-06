@@ -128,6 +128,8 @@ export declare function timeout(duration: string): DecisionItem;
 export declare function band(lo: number, hi: number): DecisionItem;
 /** PS17.6: `cites x`, an Items parameter the answer's citations are a subset of. */
 export declare function cites(param: string): DecisionItem;
+/** S593, PT9.2: `abstained -> A(args)`, the completion of a provider's abstention; a decision's item only. */
+export declare function abstained(action: string, args: Args | ((scope: Scope) => Args)): DecisionItem;
 export declare function decide(decision: string, args: Args): Stmt;
 /** `adjudicate d as Correct | Wrong` (PD2.4, S129). */
 export declare function adjudicate(decision: string, outcome: 'Correct' | 'Wrong'): Stmt;
@@ -147,7 +149,7 @@ export declare function forEach(v: string, lo: number, hi: Expr, body: Stmt[]): 
 export declare function emit(effect: string, args: Args): Stmt;
 export declare function after(duration: string, action: string, args: Args, key: string, index?: Expr): Stmt;
 export declare function cancel(key: string, index?: Expr): Stmt;
-export declare function spawn(machine: string, key: string, opts?: { index?: Expr; detached?: true; create?: [string, Args]; complete?: string; parentTerminal?: string }): Stmt;
+export declare function spawn(machine: string, key: string, opts?: { index?: Expr; detached?: true; create?: [string, Args]; complete?: string; parentTerminal?: string; grants?: string[]; budget?: [budget: string, currency: string, amount: number] }): Stmt;
 export declare function send(to: Expr, action: string, args: Args, as?: string): Stmt;
 export declare function signal(key: string, index: Expr | null, action: string, args: Args): Stmt;
 export declare function named(param: string, e: Expr): Expr;

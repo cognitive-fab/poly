@@ -546,7 +546,7 @@ export type TargetValue = string | { exact: string };
 export type EffTargets = NodeBase & { kind: 'EffTargets'; targets: { key: string; values: TargetValue[] }[] };
 
 /** `ok -> A(args)`, or `ok(r) -> A(p: r.x)`, which binds the handler's result (PD1.2b, PD1.2g, S79). */
-export type EffOutcomeItem = NodeBase & { kind: 'EffOutcome'; outcome: 'ok' | 'failed' | 'exhausted'; action: string; args: NamedArg[]; bind?: string };
+export type EffOutcomeItem = NodeBase & { kind: 'EffOutcome'; outcome: 'ok' | 'failed' | 'exhausted' | 'abstained'; action: string; args: NamedArg[]; bind?: string };
 
 // ── Statements (PS2.2) ─────────────────────────────────────────────────────
 
@@ -615,6 +615,8 @@ export interface IntentStmt extends NodeBase {
   generated?: 'channel';
   /** PS15.1: a send of the instantiated conversation whose Peer action the binding renamed, as the Peer named it. */
   renamedFrom?: string;
+  /** PS8.9a, PS18.4b (S595): a detached spawn's grants, the effect kinds as written, and its budget, the cap in micro-units. */
+  grants?: { kinds: string[]; budget: { name: string; currency: string; amount: number } | null };
 }
 
 export interface NamedArg {

@@ -26,7 +26,7 @@ An allow names no rule, so allows are counted per scope and no item is credited 
 
 | Scope | Allowed |
 |---|---|
-| pii | 21 |
+| pii | 20 |
 
 ## Refused by the runtime (no rule)
 

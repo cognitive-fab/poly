@@ -529,7 +529,7 @@ class Reader {
   }
 
   private decisionItem(node: ts.Expression): A.DecisionItem {
-    const c = this.call(node, 'provider', 'route', 'budget', 'labels', 'timeout', 'band', 'cites', 'ok', 'okWith', 'failed', 'exhausted');
+    const c = this.call(node, 'provider', 'route', 'budget', 'labels', 'timeout', 'band', 'cites', 'ok', 'okWith', 'failed', 'exhausted', 'abstained');
     const mk = (fields: Record<string, unknown>) => ({ id: '', ...fields, span: this.span(c.node) }) as unknown as A.DecisionItem;
     if (c.name === 'provider') return mk({ kind: 'DecProvider', value: this.str(this.argsOf(c, 1, 1)[0]) });
     if (c.name === 'timeout') return mk({ kind: 'DecTimeout', value: this.str(this.argsOf(c, 1, 1)[0]) });
@@ -546,6 +546,12 @@ class Reader {
     if (c.name === 'band') { const [lo, hi] = this.argsOf(c, 2, 2); return mk({ kind: 'DecBand', lo: this.decimal(lo), hi: this.decimal(hi) }); }
     // PS17.6: cites(param).
     if (c.name === 'cites') return mk({ kind: 'DecCites', param: this.str(this.argsOf(c, 1, 1)[0]) });
+    // S593, PT9.2: abstained('A', args) is a decision's `abstained -> A(args)`, read here since an effect has no such item.
+    if (c.name === 'abstained') {
+      const [action, args] = this.argsOf(c, 2, 2);
+      const read = ts.isArrowFunction(this.unparen(args)) ? this.arrow(args, (b) => this.args(b)) : this.args(args);
+      return mk({ kind: 'EffOutcome', outcome: 'abstained', action: this.str(action), args: read });
+    }
     return this.effItem(node) as A.DecisionItem;
   }
 
@@ -770,7 +776,7 @@ class Reader {
         const [m, key, opts] = this.argsOf(c, 2, 3);
         base.target = this.str(m);
         base.as = this.str(key);
-        const o = this.opts(opts, ['index', 'detached', 'create', 'complete', 'parentTerminal']);
+        const o = this.opts(opts, ['index', 'detached', 'create', 'complete', 'parentTerminal', 'grants', 'budget']);
         if (o.has('detached')) {
           if (!this.bool(o.get('detached')!)) this.fail(o.get('detached')!, 'write detached: true, or leave it out');
           base.modifier = 'detached';
@@ -783,8 +789,21 @@ class Reader {
         }
         if (o.has('complete')) base.extra.push('complete', this.str(o.get('complete')!));
         if (o.has('parentTerminal')) {
-          if (!o.has('complete')) this.fail(o.get('parentTerminal')!, 'on parent terminal follows on complete (PT2)');
+          // S594, S595 amendment 1: a detached spawn's stop stands alone; an attached spawn writes complete first.
+          if (!o.has('complete') && base.modifier !== 'detached') this.fail(o.get('parentTerminal')!, 'on parent terminal follows on complete on an attached spawn (PT2)');
           base.extra.push('parent-terminal', this.str(o.get('parentTerminal')!));
+        }
+        // PS8.9a, PS18.4b (S595): grants: ['k1', …] and budget: ['b', '<currency>', <amount>].
+        if (o.has('budget') && !o.has('grants')) this.fail(o.get('budget')!, 'a spawn budget is written with its grants (PT2)');
+        if (o.has('grants')) {
+          const kinds = this.arr(o.get('grants')!).map((k) => this.str(k));
+          let budget: { name: string; currency: string; amount: number } | null = null;
+          if (o.has('budget')) {
+            const parts = this.arr(o.get('budget')!);
+            if (parts.length !== 3) this.fail(o.get('budget')!, "a spawn budget is ['b', '<currency>', <amount>] (PT2)");
+            budget = { name: this.str(parts[0]), currency: this.str(parts[1]), amount: this.amount(parts[2]) };
+          }
+          base.grants = { kinds, budget };
         }
         break;
       }

@@ -291,6 +291,9 @@ class Printer {
         if (complete) opts.push(`complete: ${q(complete)}`);
         const parentTerminal = pair('parent-terminal');
         if (parentTerminal) opts.push(`parentTerminal: ${q(parentTerminal)}`);
+        // PS8.9a, PS18.4b (S595).
+        if (s.grants) opts.push(`grants: [${s.grants.kinds.map(q).join(', ')}]`);
+        if (s.grants?.budget) opts.push(`budget: [${q(s.grants.budget.name)}, ${q(s.grants.budget.currency)}, ${money(s.grants.budget.amount)}]`);
         return `${this.use('spawn')}(${q(s.target)}, ${q(s.as!)}${opts.length ? `, { ${opts.join(', ')} }` : ''})`;
       }
     }

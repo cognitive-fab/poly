@@ -158,6 +158,8 @@ export interface RDetached {
   machineId: string;
   create: string | null;
   createParams: { name: string; type: RType }[];
+  /** PS7.5a (S594): the stop the spawn wires, and whether it declares `reason`; null when it wires none. */
+  stop: { action: string; reason: boolean } | null;
 }
 
 export interface RMachine {
@@ -424,7 +426,10 @@ export function buildMachine(source: A.Module, sourceMachine: string, opts: Buil
         const i = s.extra.indexOf('create');
         const create = i >= 0 ? s.extra[i + 1] : null;
         const act = create ? child.items.find((x): x is A.Action => x.kind === 'Action' && x.name === create) : undefined;
-        detached.push({ key: s.as, machine: spell(mod, name), machineId: `${mod}.${name}`, create, createParams: (act?.params ?? []).map((p) => ({ name: p.name, type: typeIn(mod)(p.type) })) });
+        const j = s.extra.indexOf('parent-terminal');
+        const stop = j >= 0 ? s.extra[j + 1] : null;
+        const stopAct = stop ? child.items.find((x): x is A.Action => x.kind === 'Action' && x.name === stop) : undefined;
+        detached.push({ key: s.as, machine: spell(mod, name), machineId: `${mod}.${name}`, create, createParams: (act?.params ?? []).map((p) => ({ name: p.name, type: typeIn(mod)(p.type) })), stop: stop ? { action: stop, reason: (stopAct?.params ?? []).some((p) => p.name === 'reason') } : null });
       }
       if (s.kind === 'Intent' && s.op === 'spawn' && s.modifier !== 'detached' && s.as) {
         const name = s.target.split('.').pop()!;

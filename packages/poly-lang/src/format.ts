@@ -489,6 +489,8 @@ class Printer {
           if (s.extra[k] === 'create') w += ` -> ${s.extra[k + 1]}(${this.args(s.args)})`;
           else w += s.extra[k] === 'complete' ? ` on complete -> ${s.extra[k + 1]}` : ` on parent terminal -> ${s.extra[k + 1]}`;
         }
+        // PS8.9a, PS18.4b (S595).
+        if (s.grants) w += ` with grants { ${s.grants.kinds.map((x) => JSON.stringify(x)).join(', ')} }`.replace('{  }', '{ }') + (s.grants.budget ? ` budget ${s.grants.budget.name} cap ${s.grants.budget.currency} ${moneyText(s.grants.budget.amount)}` : '');
         return w;
       }
     }

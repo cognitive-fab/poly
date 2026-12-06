@@ -105,6 +105,7 @@ export const CODES: Record<string, CodeInfo> = {
   PL5104: { name: 'SIGNAL_TO_ABSENT_CHILD', stage: 'composition', severity: 'finding' },
   // S66 (provisional): one step signals one child with one action twice; the kernel poisons the step.
   PL5105: { name: 'DUPLICATE_SIGNAL', stage: 'types', severity: 'error' },
+  PL5106: { name: 'STOP_WITHOUT_EFFECT', stage: 'model-check', severity: 'finding' },
   // PS7.2: a cascade deeper than 8.
   PL5201: { name: 'CASCADE_DEPTH', stage: 'composition', severity: 'finding' },
   // PS13.5: a configuration's bounds, reported, never silently applied.
@@ -237,6 +238,8 @@ export const CODES: Record<string, CodeInfo> = {
   PL6847: { name: 'ONE_ITEM_COUNT', stage: 'model-check', severity: 'finding' },
   // M4 review C5, K10: a send of an action that completes one of the receiver's decisions.
   PL6204: { name: 'DECISION_COMPLETION_SENT', stage: 'types', severity: 'error' },
+  PL6205: { name: 'ABSTENTION_ON_ROUTED_DECISION', stage: 'types', severity: 'error' },
+  PL6848: { name: 'GRANTS_WIDENED', stage: 'types', severity: 'error' },
   // S52: one action wired as a child completion or cancel and as an effect completion or a timer action.
   PL6102: { name: 'SHARED_COMPLETION_ACTION', stage: 'types', severity: 'error' },
   // PT6.2: outside a labelled scope an unlabelled effect is a finding.

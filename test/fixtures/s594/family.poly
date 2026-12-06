@@ -1,0 +1,52 @@
+// S594 amendment 1 (PS7.5a, PT6.4, S60): a fleet that wires a stop on one detached unit and on a family of two. v1.8
+// opens no detached family, so the family is PL0901 with its stop as without it; the single unit beside it is no
+// error. The source is refused, and no other S594 test uses it.
+module s594family
+
+enum FleetPhase { Open, Closed }
+enum UnitPhase { Idle, Active, Stopped }
+
+machine Unit {
+  state {
+    phase : UnitPhase = Idle
+  }
+  terminal phase == Stopped
+
+  action Start()
+  action Stop(reason: string check { "parent-terminal" })
+
+  on Start {
+    require phase == Idle else reject "started"
+    phase' = Active
+  }
+  on Stop(reason) {
+    phase' = Stopped
+  }
+}
+
+machine Fleet {
+  state {
+    phase   : FleetPhase = Open
+    started : bool       = false
+    lead    : Ref<Unit>  = none
+  }
+  terminal phase == Closed
+
+  action Launch()
+  action Close()
+
+  on Launch {
+    require phase == Open else reject "closed"
+    require !started else reject "launched"
+    started' = true
+    spawn detached Unit as z -> Start() on parent terminal -> Stop
+    lead' = z
+    for i in 1..2 {
+      spawn detached Unit as u[i] -> Start() on parent terminal -> Stop
+    }
+  }
+  on Close {
+    require phase == Open else reject "closed"
+    phase' = Closed
+  }
+}

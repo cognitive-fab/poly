@@ -69,10 +69,16 @@ const REF = (() => {
   return { ref, key };
 })();
 
+// S593 (PT9.7 rule 6 and its amendment 1, PS4.4a): only a decision's provider abstains, and a decision is tried once
+// (PD1.7), so a real intent takes Abstain at bound 1 with n = 1. Every job here is an effect at bound 3 and can never
+// take Abstain: the corpus is generated from the graph without its Abstain edges, and Abstain is covered at bound 1 by
+// test/s593-abstention.test.mjs. The rule adds no state, so every state is still reached without it.
+const EFFECT_ACTION = (e) => e.label.action !== 'Abstain';
+
 function corpusPaths() {
   const { ref, key } = REF;
   const g = ref.graph;
-  const accepted = g.edges.filter((e) => e.label.verdict.kind === 'accepted' && e.to !== null);
+  const accepted = g.edges.filter((e) => e.label.verdict.kind === 'accepted' && e.to !== null && EFFECT_ACTION(e));
   const out = new Map(g.states.map((_, i) => [i, []]));
   for (const e of accepted) out.get(e.from).push(e);
   const terminal = (i) => ['Done', 'Denied', 'Dead'].includes(g.states[i].intent.ctor);
@@ -241,7 +247,7 @@ test('the worker conforms: every intent\'s trace replays through OutboxIntent, a
     // Coverage, measured against poly-ref's graph of the bound-3 instance.
     const { ref, key } = REF;
     const states = new Set(ref.graph.states.map((s) => key(s)));
-    const edges = new Set(ref.graph.edges.filter((e) => e.label.verdict.kind === 'accepted').map((e) => `${key(ref.graph.states[e.from])} -${e.label.action}->`));
+    const edges = new Set(ref.graph.edges.filter((e) => e.label.verdict.kind === 'accepted' && EFFECT_ACTION(e)).map((e) => `${key(ref.graph.states[e.from])} -${e.label.action}->`));
     assert.equal(states.size, 59, 'S147: 17m + 8 at the bound 3');
     assert.deepEqual([...states].filter((s) => !c.states.has(s)), [], 'every state visited');
     assert.deepEqual([...edges].filter((e) => !c.edges.has(e)), [], 'every accepted transition taken');

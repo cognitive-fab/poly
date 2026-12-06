@@ -1,0 +1,59 @@
+// S593 (PS4.4a, PS18.4a, PT9.2): the writer of test/fixtures/decision-budget/writer.poly with an `abstained` outcome. Its
+// draft is an unrouted decision under a monthly budget: 2000 input tokens at 0.10 and 4000 output at 0.40 per million
+// reserve 1,800 micro-units, and the cap of 0.004 usd a month holds two calls' reservations. An abstained call is over,
+// so its cost is settled as an answered call's; an approval has the decision asked again, which reserves again.
+module writer
+
+enum Tone { Plain, Warm, Other }
+
+enum DraftStatus { New, Writing, Written, Unwritten, Declined }
+
+machine Draft {
+  state {
+    status : DraftStatus = New
+  }
+
+  terminal status in { Written, Unwritten, Declined }
+
+  action Requested(text: string check { "draft a reply" })
+  action Wrote(tone: Tone, conf: Conf, margin: Conf)
+  action NotWritten()
+  action DraftAbstained()
+
+  on Requested(text) {
+    require status == New else reject "not-new"
+    status' = Writing
+    decide draft(text)
+  }
+
+  on Wrote(tone, conf, margin) {
+    require status == Writing else reject "not-writing"
+    status' = Written
+  }
+
+  on NotWritten {
+    require status == Writing else reject "not-writing"
+    status' = Unwritten
+  }
+
+  on DraftAbstained {
+    require status == Writing else reject "not-writing"
+    status' = Declined
+  }
+
+  decision draft(text: string) -> Tone {
+    provider "flash"
+    prices "prices/flash.json" max input tokens 2000 max tokens 4000 budget monthly
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Wrote(tone: r.answer, conf: r.conf, margin: r.margin)
+    failed -> NotWritten()
+    abstained -> DraftAbstained()
+  }
+
+  path property one-draft: count("decision.draft") <= 1
+}
+
+budget monthly {
+  cap usd 0.004 per month
+}

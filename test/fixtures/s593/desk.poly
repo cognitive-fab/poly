@@ -1,0 +1,53 @@
+// S593 (PS4.4a, PT9.2, PT9.7 rule 6): a ticket desk whose routing decision writes `abstained`, so the model's "I
+// cannot decide" is a typed outcome of the decision beside `ok` and `failed`. Each outcome completes with an action of
+// its own, and the two constant outcomes carry different constants, so a lowering that writes one hook for the other is
+// seen in the manifest (onAbstain beside onFailure, PT9.2) and by poly-ref's read-back.
+module s593desk
+
+enum Branch { Refund, Status, Other }
+enum Phase { New, Asking, Answered, Failed, Abstained }
+
+machine Ticket {
+  state {
+    phase : Phase = New
+  }
+
+  terminal phase in { Answered, Failed, Abstained }
+
+  action Received(text: string check { "where is my refund" })
+  action Routed(branch: Branch, conf: Conf, margin: Conf)
+  action RouteFailed(code: 0..3)
+  action RouteAbstained(code: 0..3)
+
+  on Received(text) {
+    require phase == New else reject "not-new"
+    phase' = Asking
+    decide route(text)
+  }
+
+  on Routed(branch, conf, margin) {
+    require phase == Asking else reject "not-asking"
+    phase' = Answered
+  }
+
+  on RouteFailed(code) {
+    require phase == Asking else reject "not-asking"
+    phase' = Failed
+  }
+
+  on RouteAbstained(code) {
+    require phase == Asking else reject "not-asking"
+    phase' = Abstained
+  }
+
+  decision route(text: string) -> Branch {
+    provider "jev"
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Routed(branch: r.answer, conf: r.conf, margin: r.margin)
+    failed -> RouteFailed(code: 1)
+    abstained -> RouteAbstained(code: 2)
+  }
+
+  path property one-routing: count("decision.route") <= 1
+}

@@ -81,6 +81,8 @@ export class RoutingHost {
 
   /** PS18.4a: each unrouted decision's budget, by its machine and kind, from the certified manifests; the runtime sets it. */
   readonly decisionBudgets = new Map<string, DecisionBudget>();
+  /** PT6.4, S595: a machine's spawns with grants, from its certified manifest (`detachedGrants`). */
+  grantsOf: (machineId: string) => { key: string; grants: string[]; budget?: { budget: string; cap: number } }[] = () => [];
 
   /** PS18.7: each work order's budget, by its machine and kind, from the certified workflow descriptors; the runtime sets it. */
   readonly orderBudgets = new Map<string, OrderBudget>();
@@ -147,10 +149,22 @@ export class RoutingHost {
   addresses(budget: VerifiedBudget, run: string, at: number): ReservationPlan[] {
     const machine = this.machineOf(run) ?? '';
     const scope = machine.slice(0, machine.lastIndexOf('.'));
-    return budget.caps.map((c) => {
+    const plan = budget.caps.map((c) => {
       const where = c.run ? `run:${run}` : [c.scope ? `scope:${scope}` : null, c.period ? `${c.period}:${periodKey(c.period, at)}` : null].filter(Boolean).join(':');
       return { instance: `budget:${budget.name}:${where}`, cap: c.amount, amount: 0 };
     });
+    // PS18.4b (S595): each ancestor-or-self of the call's instance spawned with this budget adds its spawn address, and
+    // its parent's address of the cap per run when the budget has one.
+    const perRun = budget.caps.find((c) => c.run);
+    for (let a = run; a.includes('/'); a = a.slice(0, a.lastIndexOf('/'))) {
+      const parent = a.slice(0, a.lastIndexOf('/'));
+      const key = a.slice(a.lastIndexOf('/') + 1);
+      const entry = this.grantsOf(this.machineOf(parent) ?? '').find((g) => g.key === key && g.budget?.budget === budget.name);
+      if (!entry?.budget) continue;
+      plan.push({ instance: `budget:${budget.name}:spawn:${a}`, cap: entry.budget.cap, amount: 0 });
+      if (perRun) plan.push({ instance: `budget:${budget.name}:run:${parent}`, cap: perRun.amount, amount: 0 });
+    }
+    return plan.filter((p, i) => plan.findIndex((q) => q.instance === p.instance) === i);
   }
 
   /** Whether a reservation fits an instance as it is now: a missing one is opened with its cap, so it fits up to it. */
@@ -201,7 +215,7 @@ export class RoutingHost {
     if (name === null) return { route, budget: null, plan: [], held: false };
     // Review B5 (M11): a call that names a budget the runtime did not load is refused, fail closed (S353).
     if (!b) return { refuse: 'deny', route, budget: null };
-    const held = !!this.store.db.prepare("SELECT 1 FROM poly_reservation WHERE intent = ? AND status = 'held'").get(row.intent_id);
+    const held = !!this.store.db.prepare("SELECT 1 FROM poly_reservation WHERE intent = ? AND status = 'held'").get(this.callKey(row));
     const plan = this.addresses(b, run, this.now()).map((p) => ({ ...p, amount: reservation }));
     const scope = plan.find((p) => p.instance.includes(':scope:'))?.instance.split(':scope:')[1]?.split(':')[0] ?? null;
     const budget = { budget: b.name, scope, remaining: this.remaining(plan) };
@@ -214,7 +228,27 @@ export class RoutingHost {
    * PS18.4: the reservation, in the transaction that records the allow. Each instance is read again inside it, and
    * the reservation is taken on every one or on none: false when one no longer fits, and nothing is written.
    */
-  async reserve(row: OutboxRow, plan: ReservationPlan[], key: string = row.intent_id): Promise<boolean> {
+  /**
+   * S593, PS18.4a: the key of the intent's current call. An abstention ends a call, and a person's approval has the
+   * decision asked again: each call reserves and settles under a key of its own, the intent id for the first and
+   * `<intent>#abstained<k>` after the k-th abstention, so the budget's dedupe of an action id never folds two calls.
+   */
+  callKey(row: Pick<OutboxRow, 'instance_id' | 'intent_id'>): string {
+    const k = this.store.db.prepare("SELECT event FROM poly_ledger WHERE run = ? AND kind = 'verdict'").all(row.instance_id)
+      .filter((r: { event: string }) => { const b = JSON.parse(r.event).body; return b?.stage === 'gate' && b.intent === row.intent_id && b.outcome === 'escalated' && b.reason === 'abstained'; }).length;
+    return k ? `${row.intent_id}#abstained${k}` : row.intent_id;
+  }
+
+  /**
+   * S593, PT9.2: an abstention escalated ends its call. The call's reservations settle with its cost, as an answered
+   * call's (PS18.4a), in the escalation's transaction, and its kept record is dropped: the worker wrote its decision event.
+   */
+  async abstained(row: OutboxRow): Promise<void> {
+    await this.settle(row, 'Abstain');
+    this.store.db.prepare('DELETE FROM poly_route_call WHERE intent = ?').run(row.intent_id);
+  }
+
+  async reserve(row: OutboxRow, plan: ReservationPlan[], key: string = this.callKey(row)): Promise<boolean> {
     if (!plan.every((p) => this.fits(p, p.amount))) return false;
     for (const p of plan) {
       if (!this.machineOf(p.instance)) {
@@ -242,24 +276,26 @@ export class RoutingHost {
       for (const o of open) await this.orderAttemptEnded(row, o.intent === intent ? 1 : Number(o.intent.slice(intent.length + 1)), null);
       return;
     }
-    const held = this.store.db.prepare("SELECT budget, amount FROM poly_reservation WHERE intent = ? AND status = 'held'").all(intent) as { budget: string; amount: number }[];
+    const key = this.callKey(row);
+    const held = this.store.db.prepare("SELECT budget, amount FROM poly_reservation WHERE intent = ? AND status = 'held'").all(key) as { budget: string; amount: number }[];
     // Review B2, C1 (M11): a call whose provider answered is settled with its cost whatever ends its intent (a lost
     // completion, a refused settle, a completion outside its type), and only a call with no answer is released. Its
     // record was kept when the provider answered; when no completion wrote it, it is written here (PS18.6).
     const kept = this.store.db.prepare('SELECT record FROM poly_route_call WHERE intent = ?').get(intent) as { record: string } | undefined;
     const record = kept ? (JSON.parse(kept.record) as Record<string, any>) : null;
     const cost: number | null = record && typeof record.cost?.units === 'number' ? record.cost.units : null;
-    if (record && action !== 'SettleOk') this.store.appendEvent(row.instance_id, 'decision', { ...record, completed: false, ended: action }, this.now());
+    // S593: an abstention's decision event is the worker's, written with its escalation.
+    if (record && action !== 'SettleOk' && action !== 'Abstain') this.store.appendEvent(row.instance_id, 'decision', { ...record, completed: false, ended: action }, this.now());
     // Polywatch on the rulings: a route with no budget holds no reservation, and its answered call is still recorded above.
     if (!held.length) return;
     // S352 as ruled, PT24.3: each settlement is journaled on the call's run, an overrun named in it, never hidden.
     this.store.appendEvent(row.instance_id, 'verdict', { stage: 'budget', intent, outcome: cost === null ? 'released' : 'settled', budgets: held.map((h) => (cost === null ? { instance: h.budget, reserved: h.amount, released: true } : { instance: h.budget, reserved: h.amount, actual: cost, overrun: Math.max(0, cost - h.amount) })) }, this.now());
     for (const h of held) {
       const r = cost === null
-        ? await this.kernel.dispatch(h.budget, 'Release', { r: h.amount }, `release:${intent}`)
-        : await this.kernel.dispatch(h.budget, 'Settle', { r: h.amount, actual: cost }, `settle:${intent}`);
+        ? await this.kernel.dispatch(h.budget, 'Release', { r: h.amount }, `release:${key}`)
+        : await this.kernel.dispatch(h.budget, 'Settle', { r: h.amount, actual: cost }, `settle:${key}`);
       if (r.stepKind !== 'accepted') throw new Error(`the budget ${h.budget} refused to ${cost === null ? 'release' : 'settle'} the reservation of ${intent} (${r.rejectReason ?? r.stepKind}): PL2401 RUNTIME_MODEL_DRIFT`);
-      this.store.db.prepare('UPDATE poly_reservation SET status = ? WHERE intent = ? AND budget = ?').run(cost === null ? 'released' : 'settled', intent, h.budget);
+      this.store.db.prepare('UPDATE poly_reservation SET status = ? WHERE intent = ? AND budget = ?').run(cost === null ? 'released' : 'settled', key, h.budget);
     }
   }
 

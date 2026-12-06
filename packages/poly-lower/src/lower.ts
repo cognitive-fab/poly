@@ -26,7 +26,7 @@ export interface LowerOptions {
   routing?: Readonly<RoutingFiles>;
 }
 
-export type Fault = 'workflow-budget-dropped' | 'workflow-order-cap-raised' | 'channel-thread' | 'channel-drop-spawn' | 'channel-drop-ack' | 'channel-swap-rename' | 'channel-inbound-to-app' | 'foreign-enum-member' | 'content-row-on-none' | 'skip-content' | 'content-before-unhandled' | 'drop-never' | 'invert-never-while' | 'drop-never-filter' | 'never-post-state' | 'drop-frame' | 'swap-reason' | 'off-by-one' | 'invert-require' | 'skip-guard' | 'skip-terminal' | 'drop-property' | 'drop-auto-invariant' | 'drop-effect' | 'reorder-effects' | 'unnamed-reject' | 'poison-step' | 'manifest-data' | 'drop-terminal-state' | 'contract-domain' | 'contract-init' | 'path-invariant' | 'compose-invariant' | 'liveness-goal' | 'outcome-entry' | 'widen-target' | 'exact-widened' | 'skip-claims' | 'widen-sandbox' | 'drop-timer-target' | 'workflow-tool' | 'workflow-key' | 'credential-scope-added' | 'credential-holder-dropped' | 'credential-base-widened' | 'types-widen-param' | 'source-unowned' | 'source-key-dropped' | 'flow-class-lowered' | 'flow-recipient-dropped' | 'envelope-dropped' | 'one-dropped' | 'source-credential-dropped' | 'route-threshold-changed' | 'route-tier-dropped' | 'route-price-stale' | 'budget-cap-raised' | 'decision-budget-dropped' | 'range-cut-dropped' | 'idempotency-dropped' | 'idempotency-window-widened' | 'idempotency-invented';
+export type Fault = 'workflow-budget-dropped' | 'workflow-order-cap-raised' | 'channel-thread' | 'channel-drop-spawn' | 'channel-drop-ack' | 'channel-swap-rename' | 'channel-inbound-to-app' | 'foreign-enum-member' | 'content-row-on-none' | 'skip-content' | 'content-before-unhandled' | 'drop-never' | 'invert-never-while' | 'drop-never-filter' | 'never-post-state' | 'drop-frame' | 'swap-reason' | 'off-by-one' | 'invert-require' | 'skip-guard' | 'skip-terminal' | 'drop-property' | 'drop-auto-invariant' | 'drop-effect' | 'reorder-effects' | 'unnamed-reject' | 'poison-step' | 'manifest-data' | 'drop-terminal-state' | 'contract-domain' | 'contract-init' | 'path-invariant' | 'compose-invariant' | 'liveness-goal' | 'outcome-entry' | 'widen-target' | 'exact-widened' | 'skip-claims' | 'widen-sandbox' | 'drop-timer-target' | 'workflow-tool' | 'workflow-key' | 'credential-scope-added' | 'credential-holder-dropped' | 'credential-base-widened' | 'types-widen-param' | 'source-unowned' | 'source-key-dropped' | 'flow-class-lowered' | 'flow-recipient-dropped' | 'envelope-dropped' | 'one-dropped' | 'source-credential-dropped' | 'route-threshold-changed' | 'route-tier-dropped' | 'route-price-stale' | 'budget-cap-raised' | 'decision-budget-dropped' | 'decision-abstain-as-failed' | 'detached-stop-dropped' | 'spawn-grants-widened' | 'range-cut-dropped' | 'idempotency-dropped' | 'idempotency-window-widened' | 'idempotency-invented';
 
 export interface Lowered {
   machine: string;
@@ -574,9 +574,13 @@ function manifestOf(facts: MachineFacts, env: TypeEnv, cx: Cx & { fault?: Fault 
     entry.retry = { maxAttempts: 1, timeoutMs: timeout };
     for (const it of d.items) {
       if (it.kind !== 'EffOutcome') continue;
+      // S593, PT9.2: an abstention's completion is onAbstain, beside onFailure. The broken lowering
+      // decision-abstain-as-failed writes it as the failed completion, which poly-ref's read-back catches.
+      if (it.outcome === 'abstained') { if (cx.fault !== 'decision-abstain-as-failed') entry.onAbstain = outcomeEntry(it, cx); continue; }
       entry[it.outcome === 'ok' ? 'onSuccess' : 'onFailure'] = outcomeEntry(it, cx);
       if (it.outcome === 'failed') entry.onExhausted = outcomeEntry(it, cx);
     }
+    if (cx.fault === 'decision-abstain-as-failed' && d.items.some((i) => i.kind === 'EffOutcome' && i.outcome === 'abstained')) entry.onAbstain = entry.onFailure;
     entry.class = 'none';
     const provider = d.items.find((i) => i.kind === 'DecProvider') as { value: string } | undefined;
     const band = d.items.find((i) => i.kind === 'DecBand') as { lo: number; hi: number } | undefined;
@@ -606,7 +610,15 @@ function manifestOf(facts: MachineFacts, env: TypeEnv, cx: Cx & { fault?: Fault 
   // S162: the actions the machine's timers start, which only a timer starts in a scope that requires attribution.
   const timers = timerTargets(facts.machine);
   if (cx.fault === 'drop-timer-target') timers.pop();
-  return { effects: Object.fromEntries(out), ...(timers.length ? { timerTargets: timers } : {}) };
+  // PT6.4, S594: the stops this machine wires on its detached spawns, which the runtime sends when it stops. The broken
+  // lowering detached-stop-dropped leaves the last one out.
+  const stops = module ? detachedStops(facts.machine, module.name) : [];
+  if (cx.fault === 'detached-stop-dropped') stops.pop();
+  // PT6.4, S595: the spawns that grant, which the runtime reads to narrow each child. The broken lowering
+  // spawn-grants-widened adds a kind to the first entry.
+  const grants = module ? detachedGrants(facts.machine, module.name) : [];
+  if (cx.fault === 'spawn-grants-widened' && grants.length) grants[0] = { ...grants[0], grants: [...grants[0].grants, 'fault.widened'] };
+  return { effects: Object.fromEntries(out), ...(timers.length ? { timerTargets: timers } : {}), ...(stops.length ? { detachedStops: stops } : {}), ...(grants.length ? { detachedGrants: grants } : {}) };
 }
 
 /**
@@ -626,6 +638,41 @@ function flowClaims(module: A.Module): Record<string, { class: string; principal
     }
   }
   return Object.fromEntries(out.sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** PT6.4, S594: each detached spawn that wires a stop, { key, machine, action }, in source order. */
+export function detachedStops(m: A.Machine, moduleName: string): { key: string; machine: string; action: string }[] {
+  const out: { key: string; machine: string; action: string }[] = [];
+  const walk = (body: A.Stmt[]): void => {
+    for (const s of body) {
+      if (s.kind === 'Intent' && s.op === 'spawn' && s.modifier === 'detached' && s.as && !s.index) {
+        const i = s.extra.indexOf('parent-terminal');
+        if (i >= 0) out.push({ key: s.as, machine: s.target.includes('.') ? s.target : `${moduleName}.${s.target}`, action: s.extra[i + 1] });
+      }
+      if (s.kind === 'If') { walk(s.then); walk(s.else ?? []); }
+      if (s.kind === 'Match') for (const a of s.arms) walk(a.body);
+      if (s.kind === 'For') walk(s.body);
+    }
+  };
+  for (const it of m.items) if (it.kind === 'Handler') walk(it.body);
+  return out;
+}
+
+/** PT6.4, S595: each detached spawn with grants, { key, machine, grants, budget? }, in source order. */
+export function detachedGrants(m: A.Machine, moduleName: string): { key: string; machine: string; grants: string[]; budget?: { budget: string; cap: number } }[] {
+  const out: { key: string; machine: string; grants: string[]; budget?: { budget: string; cap: number } }[] = [];
+  const walk = (body: A.Stmt[]): void => {
+    for (const s of body) {
+      if (s.kind === 'Intent' && s.op === 'spawn' && s.modifier === 'detached' && s.as && !s.index && s.grants) {
+        out.push({ key: s.as, machine: s.target.includes('.') ? s.target : `${moduleName}.${s.target}`, grants: [...s.grants.kinds], ...(s.grants.budget ? { budget: { budget: s.grants.budget.name, cap: s.grants.budget.amount } } : {}) });
+      }
+      if (s.kind === 'If') { walk(s.then); walk(s.else ?? []); }
+      if (s.kind === 'Match') for (const a of s.arms) walk(a.body);
+      if (s.kind === 'For') walk(s.body);
+    }
+  };
+  for (const it of m.items) if (it.kind === 'Handler') walk(it.body);
+  return out;
 }
 
 /** The actions a machine's timers start (PT6.3, S162), sorted. */
