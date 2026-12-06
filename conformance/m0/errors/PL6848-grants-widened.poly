@@ -1,0 +1,45 @@
+// expect: PL6848 (a spawn grants tool.write, which its parent does not hold: it declares only a tool.search effect, PS8.9a)
+module errors
+
+machine Worker {
+  state { busy : bool = false }
+  action Start()
+  action Write()
+  action Wrote()
+  action WriteFailed()
+  on Start { require !busy else reject "started"  busy' = true }
+  on Write { require busy else reject "idle"  emit write(1) }
+  on Wrote { busy' = false }
+  on WriteFailed { busy' = false }
+  effect write(n: 0..1) {
+    kind "tool.write"
+    labels { egress:external }
+    class reversible
+    ok -> Wrote()
+    failed -> WriteFailed()
+  }
+}
+
+machine Lead {
+  state { hired : bool = false  found : bool = false  worker : Ref<Worker> = none }
+  action Hire()
+  action Search()
+  action Searched()
+  action SearchFailed()
+  on Hire {
+    require !hired else reject "hired"
+    hired' = true
+    spawn detached Worker as w -> Start() with grants { "tool.search", "tool.write" }
+    worker' = w
+  }
+  on Search { require hired else reject "idle"  emit search(1) }
+  on Searched { found' = true }
+  on SearchFailed { found' = false }
+  effect search(n: 0..1) {
+    kind "tool.search"
+    labels { egress:external }
+    class reversible
+    ok -> Searched()
+    failed -> SearchFailed()
+  }
+}
