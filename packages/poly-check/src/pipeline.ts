@@ -343,7 +343,9 @@ export async function checkFile(file: string, opts: CheckOptions = {}): Promise<
   const useDecls = module.decls.filter((d): d is A.UseDecl => d.kind === 'Use');
   for (const m of program) {
     if (m === module) continue;
-    const errors = checkModule(m, { program, providers, policyTags: false }).diagnostics.filter((d) => d.severity === 'error');
+    // S598 (PT10r): a used module is checked with its own price tables and maps, read beside its own source.
+    const own = uses.files.get(m.name);
+    const errors = checkModule(m, { program, providers, ...(own ? { routing: resolveRouting(m, own) } : {}), policyTags: false }).diagnostics.filter((d) => d.severity === 'error');
     const use = useDecls.find((d) => d.path.join('.') === m.name || d.path.slice(0, -1).join('.') === m.name) ?? useDecls[0];
     const at = { module: module.name, ...(use ? { node: use.id, line: use.span?.line, col: use.span?.col } : {}) };
     report.diagnostics.push(...errors.map((d) => ({ ...d, at, message: `in module ${m.name}${d.at.line !== undefined ? `, line ${d.at.line}` : ''}, which this program uses: ${d.message}` })));
