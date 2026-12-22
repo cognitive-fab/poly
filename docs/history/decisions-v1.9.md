@@ -10,6 +10,14 @@ Found by the polyness native harness. When a module uses another, to spawn its m
 
 **Effect on existing programs.** A program the bug refused now checks as its used modules do alone. No program that checked before changes its verdict.
 
+## S599 A step that only sends is not read as an emission from polyrun's report (bug fix, requested 2026-12-22)
+
+Found by the agensh harness on v1.8.0. `poly check` gave `PL2501 LOWERING_MISMATCH` on a machine with effects and a path property when an accepted step only sends a message and leaves its state unchanged. The cause is in the layer where poly reads polyrun's report, not in polygraph and not in the lowering: polyrun's `check-effects` (vendored, unchanged) reports `identity-accept-emits` for any intent of a state-preserving accepted step, sends included, which is its own rule; poly's lowering correctly writes a send as a mapper intent (S58); and poly-ref, following S33 and S63, does not count the send, so poly's effects stage read the two as disagreeing. The rule is in PT5's "Emit without state change (S33)", "A step that only sends (S599)": a polyrun report at a step that poly-ref confirms as sending only is an agreement, recorded as a note; every other disagreement is still `PL2501`, and a state-preserving step that emits an effect, a timer or a child intent is still `PL4002`, with or without a send beside it.
+
+**What the separate test writer covers.** A machine with an effect and a path property whose accepted step, in some state, only sends and leaves its state unchanged: the check has no `PL2501` and no `PL4002`, the verdict is CLEAN, and the effects stage carries the note. The reverse cases, each a `PL4002` naming its action: a state-preserving accepted step that emits an effect; one that arms a timer; one that spawns a child; and each of these when the same step also sends a message. A guard: a program whose state-preserving steps emit nothing checks as before.
+
+**Effect on existing programs.** A program the bug refused with `PL2501` now checks; no other verdict changes.
+
 ## Conclusion
 
-S598 makes a used module check as it does on its own: its price tables are read beside its own source.
+S598 makes a used module check as it does on its own: its price tables are read beside its own source. S599 reads polyrun's report through S63, so a step that only sends is no longer a toolchain disagreement.
