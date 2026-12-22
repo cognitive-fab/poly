@@ -961,6 +961,8 @@ async function effectsStage(module: Module, machine: string, mc: MachineCheck, d
     }
     const c = confirmEffectsWitness(ref, { kind, property: v.invariant, steps: v.counterexample });
     const code = kind === 'path' ? 'PL4001' : 'PL4002';
+    // S599: a step that only sends is no emission by S63; both engines agree, and the agreement is a note.
+    if (c.status === 'sends-only') { notes.push(`polyrun reports identity-accept-emits at ${v.counterexample.join(', ')}, a step whose only intents are sends: not counted (S63), confirmed by poly-ref`); continue; }
     if (c.status === 'disagrees') { out.push(diag('PL2501', at, `polyrun reports ${v.invariant} at ${v.counterexample.join(', ')}, and poly-ref disagrees: ${c.reason} (addressed to the toolchain, not the author)`, { engine })); continue; }
     if (c.status === 'outside') { out.push(diag('PL3901', at, `${v.invariant} is reported only on a path that leaves the checked instance at step ${c.step} (PS4.2a): a bound hit, not a finding`, { engine })); continue; }
     const lastStep = v.counterexample[v.counterexample.length - 1] ?? '';

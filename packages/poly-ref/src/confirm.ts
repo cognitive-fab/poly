@@ -36,6 +36,9 @@ export type Confirmation =
   | { status: 'outside'; step: number }
   | { status: 'disagrees'; reason: string };
 
+/** S599: an effects witness may also end in a step that is accepted, keeps the state and produces sends alone, which S63 does not count as emissions. */
+export type EffectsConfirmation = Confirmation | { status: 'sends-only' };
+
 const stable = (v: unknown): string => {
   if (v === null || typeof v !== 'object') return JSON.stringify(v);
   if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
@@ -100,7 +103,7 @@ export function confirmWitness(report: MachineReport, w: WitnessToConfirm): Conf
  * property the path must exceed one of its bounds; for `identity-accept-emits` its last step must be an
  * accepted step that emits and leaves the state unchanged. A path that leaves the instance is a bound hit.
  */
-export function confirmEffectsWitness(report: MachineReport, w: { kind: 'path' | 'identity'; property?: string; steps: string[] }): Confirmation {
+export function confirmEffectsWitness(report: MachineReport, w: { kind: 'path' | 'identity'; property?: string; steps: string[] }): EffectsConfirmation {
   const { graph: g, model: M } = report;
   let at = 0;
   const emitted: string[] = [];
@@ -126,9 +129,13 @@ export function confirmEffectsWitness(report: MachineReport, w: { kind: 'path' |
     const { broken } = monitorStep(p, monitorStart(p), emitted);
     return broken >= 0 ? { status: 'confirmed' } : { status: 'disagrees', reason: `path property ${w.property} holds on that path by PS5.4` };
   }
-  function verdictOnIdentity(): Confirmation {
+  function verdictOnIdentity(): EffectsConfirmation {
     if (!last) return { status: 'disagrees', reason: 'the witness has no step' };
-    return report.identityEmits.includes(last) ? { status: 'confirmed' } : { status: 'disagrees', reason: `poly-ref's last step ${last.label.action} is not an accepted step that emits and leaves the state unchanged` };
+    if (report.identityEmits.includes(last)) return { status: 'confirmed' };
+    // S599: polyrun counts every intent of a state-preserving step; S33 and S63 count no send. A step whose only
+    // intents are sends is the S63 case, which the caller reads as agreement, not as a disagreement.
+    if (last.label.verdict.kind === 'accepted' && last.to === last.from && last.label.effects.length > 0 && last.label.effects.every((x) => x.type === 'send')) return { status: 'sends-only' };
+    return { status: 'disagrees', reason: `poly-ref's last step ${last.label.action} is not an accepted step that emits and leaves the state unchanged` };
   }
 }
 
