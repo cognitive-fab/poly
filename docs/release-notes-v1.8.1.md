@@ -1,6 +1,6 @@
 # poly v1.8.1: a used module's price tables, a step that only sends, and a child's price tables in the product check
 
-Not tagged. This document is the draft; the tag waits for the release run.
+Tagged v1.8.1 on 2026-12-23, after the release run.
 
 v1.8.1 is a patch release on v1.8.0. It fixes three defects found after v1.8.0, two by the agent harnesses built on it (the native harness and agensh) and one by a code review, each under rule 7a: the specification first, then tests by a separate writer who had read only it, then the code. It holds only these fixes: no new syntax, format or command. The rulings are in `docs/history/decisions-v1.8.md`, "v1.8.1, a patch release".
 
@@ -34,15 +34,24 @@ None that checked before changes its verdict. A program refused by one of the th
 
 ## The test runs on v1.8.1
 
-To be filled in from the release run.
+The release run is the full suite at `f374c807`, the head of `v1.8.1` with the README naming v1.8.1, in a clean git worktree of its own outside the working checkout, with its own `npm ci` and build, on the laptop (the AMD box was not reachable), with nothing else heavy on it, on Node 24.12.0 and Claude Code 2.1.354. The main group ran first; the after group ran by its own command, since S116 fails on this machine and `npm test` starts the after group only when the main group passes. The tagged tree differs from the tested one only in these notes and `STATUS.md`.
+
+- **The main group:** 4,758 tests, 4,749 pass, 1 fails, 4 skipped, 4 to-do (`M4c` and its siblings, waiting on E1).
+  - S116 of `test/m3-environment.test.mjs` holds that the machine is the one the M3 freeze was taken on, Claude Code 2.1.287; this laptop has 2.1.354. The v1.8.0 run met the same cause on the box (2.1.19).
+  - The four skips are each's own condition: DB16.3(b) (the toolchain differs from the preregistered one), DB6.12d (POSIX only), the creation-unavailable case of PS15.4 (the vendored kernel creates instances) and S152's gateway case (no OpenShell gateway).
+- **The serial after group:** 207 tests, 206 pass, 1 fails, in 16,205 s, with 3 real demo admissions.
+  - `test/after/account-independence.test.mjs` runs the M3 files under a refused account and under none; its child run fails on S116, for the same reason. `test/after/m3-isolation.test.mjs` passes with this machine's claude CLI.
+- **A first run that is not counted.** At `982bead7`, in the working checkout, the main group gave 4,747 of 4,758 with 3 failures: S116, RB3 test 8 (the README still named v1.8.0) and PT34.5 of `test/s586-examples.test.mjs`, which reads every name ending in `.poly` in `examples/airline-desk` and met a git-ignored build folder `.poly/` left there by an earlier `poly check`. A clean checkout has no such folder. The after group did not run.
 
 ## Known limits
 
-The limits of v1.8.0 hold (`docs/release-notes-v1.8.md`).
+The limits of v1.8.0 hold (`docs/release-notes-v1.8.md`). One more:
+
+- **PT34.5 reads build folders.** `test/s586-examples.test.mjs` takes every name in `examples/airline-desk` that ends in `.poly`, so a build folder `.poly/` that `poly check` leaves in that example makes it fail. It passes in a clean checkout, and is left unchanged in this release (an open item in `STATUS.md`).
 
 ## Conclusion
 
-To be written after the release run.
+v1.8.1 adds no syntax, format or command. A used module and an attached child are checked with their own price tables, as they are on their own, and a step that only sends is no longer read as a disagreement between the two engines. Each fix came from use, was specified first and tested by a separate writer, and no program that checked under v1.8.0 changes its verdict. The release run fails only where this machine is not the one the M3 freeze names.
 
 ## Glossary
 

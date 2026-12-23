@@ -2,10 +2,11 @@
 
 The one record of work in flight (W7, `docs/history/decisions-process.md`). Read it first when resuming. Each open branch has its state and next action; each open item has a destination. Updated last in any multi-step operation (W10).
 
-*Updated 2026-12-06, after v1.8.0 was tagged and pushed.*
+*Updated 2026-12-23, with v1.8.1 released.*
 
 ## Released
 
+- **v1.8.1** is tagged and pushed (2026-12-23), a patch release on v1.8.0: S598 (a used module's price tables), S599 (a step that only sends), S600 (an attached child's price tables in the product check). Release run on the laptop, in a clean worktree at `f374c807`: main group 4,749 of 4,758, after group 206 of 207, the failures S116 and its use in account-independence (this machine's Claude Code is 2.1.354, not the frozen 2.1.287). Notes: `docs/release-notes-v1.8.1.md`.
 - **v1.8.0** is tagged and pushed (2026-12-06), at the merge `9931dc79` of `v1.8` into `main`: S591 to S595, the owner's rulings, the review of S591. Release run on the AMD box at `cd2cde80`: main group 4,718 of 4,736, after group 204 of 207, every failure the box's setup or the parallel load. Notes: `docs/release-notes-v1.8.md`. The GitHub release is not made.
 - **v1.7.0** is tagged and published on GitHub (2026-11-09): `poly guide`, `poly rules`, the refund-twice example, finding 38. Notes: `docs/release-notes-v1.7.md`.
 - **`main` = `origin/main`**, pushed 2026-11-10: S590 (the working practice, `CLAUDE.md` W1 to W11, this file), the old branches settled, the merges of `proposal-extensions` and `v1.4`, the licence files (GitHub now reports the repository as Apache-2.0), and the VS Code grammar's two S586 keywords.
@@ -36,8 +37,10 @@ The other old branches were settled on 2026-11-09 (`docs/history/decisions-proce
 | The review of S591 (96c6769b, its box run 868 of 871 with 1 skipped and 2 to-do, none failed): a configuration lists only the never statements it checked; one left to another configuration is not listed there. | `test/s591-review.test.mjs`, PT12.3a | Waiting for the owner: keep, or list it not-run naming the configuration that checks it. |
 | RT15 keeps a local copy of the project branch of `recordPolicy` (its fixture returns a hash, not the report). | `test/after/s586-untagged-bytes.test.mjs`, eaaa88a6 | Waiting for the owner: return the report from `test/fixtures/s586/untagged-policies.mjs` and drop the copy, or keep it. |
 | `poly journal verify` writes to a kept store. | seen while reading the kept stores of `docs/examples/risk-report/` | A finding to write, then the owner's call on whether a verify may write. |
+| PT34.5 of `test/s586-examples.test.mjs` reads every name ending in `.poly` in `examples/airline-desk`, so a build folder `.poly/` left by `poly check` makes it fail (met at `982bead7`, 2026-12-22); a clean checkout passes. | `test/s586-examples.test.mjs` | A later release: the test reads files only. Not changed in v1.8.1, by the owner's word. |
+| The branch `exec-digest` (S596, S597, a program digest on an exec target and an external proof verdict) has its specification and rulings; the separate writer's tests and the code wait for the owner's word. It is not in v1.8.1. | `exec-digest`, `docs/history/decisions-v1.9.md` there | Waiting for the owner: rule 7a steps b and c. |
 | The demo baseline's kept runs (TypeScript and poly arms on one prompt) are not made. | `demo/baseline/README.md` | Waiting for the owner, an action: the kept runs, in the owner's own terminal (the README says how). |
 
 ## Conclusion
 
-Everything shipped is in v1.8.0, tagged on `main` and pushed with it. `agentlab` waits for the owner, and every open item above has a destination or names what it waits for from the owner.
+Everything shipped is in v1.8.1, tagged on `main` and pushed with it. `agentlab` waits for the owner, and every open item above has a destination or names what it waits for from the owner.
