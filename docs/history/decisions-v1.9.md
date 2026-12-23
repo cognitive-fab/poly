@@ -18,6 +18,14 @@ Found by the agensh harness on v1.8.0. `poly check` gave `PL2501 LOWERING_MISMAT
 
 **Effect on existing programs.** A program the bug refused with `PL2501` now checks; no other verdict changes.
 
+## S600 An attached child is lowered for the product check as its own stages lower it (review finding, 2026-12-22)
+
+Found by the code review of S598. The composition stage of `poly check` lowers each attached child machine for polyrun's `check-product` with the program and the sandbox setting only, while the child's own stages also give the lowering the channels and the module's price tables, calibration maps and provider profiles. So a child with a priced or budgeted decision is lowered without its price table: the composition stage reads it as refused at lowering, or with artefacts other than its own check's, though its own check is CLEAN. The rule is in PT7: a child is lowered for the product check with the same inputs as its own stages.
+
+**What the separate test writer covers.** A parent machine that spawns an attached child of its module and has a compose invariant, the child declaring a decision priced (`prices "<file>" max input tokens I max tokens N`) and under a budget, the price table beside the source: the composition stage runs polyrun's check-product and the check is CLEAN, with the child's own stages CLEAN. The same program with a compose invariant the product breaks: a finding of the composition stage, not a refusal. A guard: a parent whose child names no price table checks as before.
+
+**Effect on existing programs.** A program whose attached child names no price table, map or provider is lowered as before. One whose child does is now checked as a product, where it was listed not run.
+
 ## Conclusion
 
-S598 makes a used module check as it does on its own: its price tables are read beside its own source. S599 reads polyrun's report through S63, so a step that only sends is no longer a toolchain disagreement.
+S598 makes a used module check as it does on its own: its price tables are read beside its own source. S599 reads polyrun's report through S63, so a step that only sends is no longer a toolchain disagreement. S600 lowers an attached child for the product check as its own stages lower it.
