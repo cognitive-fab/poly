@@ -829,7 +829,9 @@ async function compositionStage(module: Module, checked: ReturnType<typeof check
   // Each child machine is lowered where the engines read it (S28: <module>.<Machine>).
   const root = join(resolve(opts.root ?? process.cwd()), '.poly', 'build');
   const ids = [...new Set([...facts.children.values()].map((c) => c.machine))];
-  const refusedChild = ids.find((id) => !lowerMachine(module, checked, id.split('.').pop()!).lowered);
+  // S600 (PT7): a child is lowered for the product check with the same inputs as its own stages lower it.
+  const childOpts = { ...(opts.isolation ? { isolation: opts.isolation } : {}), program: opts.uses, ...(opts.channels?.length ? { channels: opts.channels } : {}), ...(opts.providers ? { providers: opts.providers } : {}), ...(opts.routing ? { routing: opts.routing } : {}) };
+  const refusedChild = ids.find((id) => !lowerMachine(module, checked, id.split('.').pop()!, childOpts).lowered);
   if (refusedChild) {
     // The child's own stages report its refusal; the joint check cannot run without its artefacts (review finding P5).
     mc.diagnostics.push(...joint.findings);
@@ -839,7 +841,7 @@ async function compositionStage(module: Module, checked: ReturnType<typeof check
   const children = ids.map((id) => {
     const name = id.split('.').pop()!;
     // Review D-F1: a child is lowered as its own stages lowered it, sandbox policy included.
-    const { lowered } = lowerMachine(module, checked, name, { ...(opts.isolation ? { isolation: opts.isolation } : {}), program: opts.uses });
+    const { lowered } = lowerMachine(module, checked, name, childOpts);
     const cdir = join(root, id);
     rmSync(cdir, { recursive: true, force: true });
     mkdirSync(cdir, { recursive: true });
