@@ -343,7 +343,9 @@ export async function checkFile(file: string, opts: CheckOptions = {}): Promise<
   const useDecls = module.decls.filter((d): d is A.UseDecl => d.kind === 'Use');
   for (const m of program) {
     if (m === module) continue;
-    const errors = checkModule(m, { program, providers, policyTags: false }).diagnostics.filter((d) => d.severity === 'error');
+    // S598 (PT10r): a used module is checked with its own price tables and maps, read beside its own source.
+    const own = uses.files.get(m.name);
+    const errors = checkModule(m, { program, providers, ...(own ? { routing: resolveRouting(m, own) } : {}), policyTags: false }).diagnostics.filter((d) => d.severity === 'error');
     const use = useDecls.find((d) => d.path.join('.') === m.name || d.path.slice(0, -1).join('.') === m.name) ?? useDecls[0];
     const at = { module: module.name, ...(use ? { node: use.id, line: use.span?.line, col: use.span?.col } : {}) };
     report.diagnostics.push(...errors.map((d) => ({ ...d, at, message: `in module ${m.name}${d.at.line !== undefined ? `, line ${d.at.line}` : ''}, which this program uses: ${d.message}` })));
@@ -827,7 +829,9 @@ async function compositionStage(module: Module, checked: ReturnType<typeof check
   // Each child machine is lowered where the engines read it (S28: <module>.<Machine>).
   const root = join(resolve(opts.root ?? process.cwd()), '.poly', 'build');
   const ids = [...new Set([...facts.children.values()].map((c) => c.machine))];
-  const refusedChild = ids.find((id) => !lowerMachine(module, checked, id.split('.').pop()!).lowered);
+  // S600 (PT7): a child is lowered for the product check with the same inputs as its own stages lower it.
+  const childOpts = { ...(opts.isolation ? { isolation: opts.isolation } : {}), program: opts.uses, ...(opts.channels?.length ? { channels: opts.channels } : {}), ...(opts.providers ? { providers: opts.providers } : {}), ...(opts.routing ? { routing: opts.routing } : {}) };
+  const refusedChild = ids.find((id) => !lowerMachine(module, checked, id.split('.').pop()!, childOpts).lowered);
   if (refusedChild) {
     // The child's own stages report its refusal; the joint check cannot run without its artefacts (review finding P5).
     mc.diagnostics.push(...joint.findings);
@@ -837,7 +841,7 @@ async function compositionStage(module: Module, checked: ReturnType<typeof check
   const children = ids.map((id) => {
     const name = id.split('.').pop()!;
     // Review D-F1: a child is lowered as its own stages lowered it, sandbox policy included.
-    const { lowered } = lowerMachine(module, checked, name, { ...(opts.isolation ? { isolation: opts.isolation } : {}), program: opts.uses });
+    const { lowered } = lowerMachine(module, checked, name, childOpts);
     const cdir = join(root, id);
     rmSync(cdir, { recursive: true, force: true });
     mkdirSync(cdir, { recursive: true });
@@ -959,6 +963,8 @@ async function effectsStage(module: Module, machine: string, mc: MachineCheck, d
     }
     const c = confirmEffectsWitness(ref, { kind, property: v.invariant, steps: v.counterexample });
     const code = kind === 'path' ? 'PL4001' : 'PL4002';
+    // S599: a step that only sends is no emission by S63; both engines agree, and the agreement is a note.
+    if (c.status === 'sends-only') { notes.push(`polyrun reports identity-accept-emits at ${v.counterexample.join(', ')}, a step whose only intents are sends: not counted (S63), confirmed by poly-ref`); continue; }
     if (c.status === 'disagrees') { out.push(diag('PL2501', at, `polyrun reports ${v.invariant} at ${v.counterexample.join(', ')}, and poly-ref disagrees: ${c.reason} (addressed to the toolchain, not the author)`, { engine })); continue; }
     if (c.status === 'outside') { out.push(diag('PL3901', at, `${v.invariant} is reported only on a path that leaves the checked instance at step ${c.step} (PS4.2a): a bound hit, not a finding`, { engine })); continue; }
     const lastStep = v.counterexample[v.counterexample.length - 1] ?? '';

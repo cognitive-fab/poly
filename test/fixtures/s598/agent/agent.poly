@@ -1,0 +1,50 @@
+// S598 (PT10r, "A used module's files"): the child module. Its draft is a priced decision under a monthly budget, as
+// in test/fixtures/decision-budget/writer.poly: 2000 input tokens at 0.10 and 4000 output at 0.40 per million reserve
+// 1,800 micro-units, under a cap of 0.004 usd a month. Its price table is prices/flash.json beside this file, under
+// agent/, and the module that uses it (desk/desk.poly) has none beside its own source.
+module s598agent
+
+enum Tone { Plain, Warm, Other }
+
+enum DraftStatus { New, Writing, Written, Unwritten }
+
+machine Agent {
+  state {
+    status : DraftStatus = New
+  }
+
+  terminal status in { Written, Unwritten }
+
+  action Requested(text: string check { "draft a reply" })
+  action Wrote(tone: Tone, conf: Conf, margin: Conf)
+  action NotWritten()
+
+  on Requested(text) {
+    require status == New else reject "not-new"
+    status' = Writing
+    decide draft(text)
+  }
+
+  on Wrote(tone, conf, margin) {
+    require status == Writing else reject "not-writing"
+    status' = Written
+  }
+
+  on NotWritten {
+    require status == Writing else reject "not-writing"
+    status' = Unwritten
+  }
+
+  decision draft(text: string) -> Tone {
+    provider "flash"
+    prices "prices/flash.json" max input tokens 2000 max tokens 4000 budget monthly
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Wrote(tone: r.answer, conf: r.conf, margin: r.margin)
+    failed -> NotWritten()
+  }
+}
+
+budget monthly {
+  cap usd 0.004 per month
+}

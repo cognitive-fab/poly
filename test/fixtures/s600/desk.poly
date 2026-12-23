@@ -1,0 +1,90 @@
+// S600 (PT7, "A child is lowered as its own stages lower it"): a parent that spawns an attached child of its own
+// module and has a compose invariant. The child's draft is a priced decision under a monthly budget, as in
+// test/fixtures/decision-budget/writer.poly: 2000 input tokens at 0.10 and 4000 output at 0.40 per million reserve
+// 1,800 micro-units, under a cap of 0.004 usd a month. Its price table is prices/flash.json, beside this file. The
+// spawn is attached, so the child is in the same module (an attached spawn of another module's machine is PL0901,
+// S176).
+module s600desk
+
+enum Tone { Plain, Warm, Other }
+
+enum DraftStatus { New, Writing, Written, Unwritten }
+
+enum DeskStatus { Idle, Waiting, Done, Closed }
+
+machine Agent {
+  state {
+    status : DraftStatus = New
+  }
+
+  terminal status in { Written, Unwritten }
+
+  action Requested(text: string check { "draft a reply" })
+  action Wrote(tone: Tone, conf: Conf, margin: Conf)
+  action NotWritten()
+  action Void(reason: string check { "parent-terminal" })
+
+  on Requested(text) {
+    require status == New else reject "not-new"
+    status' = Writing
+    decide draft(text)
+  }
+
+  on Wrote(tone, conf, margin) {
+    require status == Writing else reject "not-writing"
+    status' = Written
+  }
+
+  on NotWritten {
+    require status == Writing else reject "not-writing"
+    status' = Unwritten
+  }
+
+  on Void(reason) {
+    require status in { New, Writing } else reject "settled"
+    status' = Unwritten
+  }
+
+  decision draft(text: string) -> Tone {
+    provider "flash"
+    prices "prices/flash.json" max input tokens 2000 max tokens 4000 budget monthly
+    labels { egress:external, read:private }
+    timeout 800ms
+    ok(r) -> Wrote(tone: r.answer, conf: r.conf, margin: r.margin)
+    failed -> NotWritten()
+  }
+}
+
+machine Desk {
+  state {
+    status : DeskStatus = Idle
+  }
+
+  terminal status in { Done, Closed }
+
+  action Go()
+  action Drafted()
+  action Close()
+
+  on Go {
+    require status == Idle else reject "started"
+    status' = Waiting
+    spawn Agent as a -> Requested(text: "draft a reply") on complete -> Drafted on parent terminal -> Void
+  }
+
+  on Drafted {
+    require status == Waiting else reject "not-waiting"
+    status' = Done
+  }
+
+  on Close {
+    require status in { Idle, Waiting } else reject "too-late"
+    status' = Closed
+  }
+
+  compose invariant done-means-settled: parent.status == Done implies (a spawned && children.a.status in { Written, Unwritten })
+}
+
+budget monthly {
+  cap usd 0.004 per month
+}

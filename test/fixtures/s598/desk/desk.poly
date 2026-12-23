@@ -1,0 +1,17 @@
+// S598 (PT10r, "A used module's files"): the parent module. It uses s598agent and spawns its machine detached (an
+// attached spawn of another module's machine is PL0901, PT1 as built in S176). It names no price table, and none is
+// beside this file: the table the child's draft names is under agent/, beside the child's own source.
+module s598desk
+use s598agent
+
+service machine Desk {
+  state { agent: Ref<s598agent.Agent> = none   started: bool = false }
+  action Go()
+
+  on Go {
+    require !started else reject "started"
+    spawn detached s598agent.Agent as a -> Requested(text: "draft a reply")
+    started' = true
+    agent' = a
+  }
+}
